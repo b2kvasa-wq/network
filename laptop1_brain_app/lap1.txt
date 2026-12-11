@@ -64,7 +64,7 @@ CONTROL_PORT=9100
 TELECOM_PORT=8080
 DNS_PORT=53
 BRAIN_PORT=8000
-POLL_INTERVAL_SEC=2.0
+POLL_INTERVAL_SEC=1.2
 ABSTENTION_THRESHOLD=0.55
 '@ | Set-Content -Encoding UTF8 config.env
 
@@ -1277,9 +1277,9 @@ class WireProbeRunner:
         return rtt_ms, loss_pct
 
     def _ping_host(self, ip: str) -> tuple[bool, float | None, float]:
-        cmd = ["ping", "-n", "4", "-w", "1200", ip] if self._is_win else ["ping", "-c", "4", "-W", "2", ip]
+        cmd = ["ping", "-n", "3", "-w", "750", ip] if self._is_win else ["ping", "-c", "3", "-W", "1", ip]
         try:
-            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=8, check=False)
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=5, check=False)
             rtt, loss = self._parse_ping(proc.stdout or "", proc.returncode)
             return loss < 100.0, rtt, loss
         except (OSError, subprocess.SubprocessError):
@@ -1320,7 +1320,7 @@ class WireProbeRunner:
 
     def _fetch_json(self, url: str) -> dict[str, Any] | None:
         try:
-            resp = self._session.get(url, timeout=1.5)
+            resp = self._session.get(url, timeout=0.8)
             return resp.json() if resp.ok else None
         except requests.RequestException:
             return None
@@ -1470,6 +1470,7 @@ class NetworkPoller:
             self._snapshot = {
                 "timestamp": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                 "probe": probe,
+                "peers_interlinked": bool(probe.get("ctrl_agent_ok") and probe.get("edge_agent_ok")),
                 "controller_health": ctrl_health,
                 "edge_health": edge_health,
                 "correlation": correlation,
@@ -2402,7 +2403,7 @@ app = create_brain_app()
     }
 
     fetchState();
-    setInterval(fetchState, 2000);
+    setInterval(fetchState, 1200);
   </script>
 </body>
 </html>
@@ -2778,7 +2779,7 @@ class BrainDesktopApp:
                     self._set_banner("STATUS: STOPPED (Click ▶ START BRAIN NOC to configure & launch)", "#e2e8f0", "#0f172a")
 
         threading.Thread(target=fetch, daemon=True).start()
-        self.root.after(1500, self._poll_loop)
+        self.root.after(1000, self._poll_loop)
 
     def _on_close(self) -> None:
         self._mgr.stop_server()
@@ -2833,14 +2834,20 @@ Write-Host "Adapter: $ifName | Static IP: $brainIp | Gateway: $gw" -ForegroundCo
 Write-Host "[1/4] Setting static IP $brainIp..."
 netsh interface ip set address name="$ifName" static $brainIp 255.255.255.0 $gw
 netsh interface ip set dns name="$ifName" static 8.8.8.8
+for ($w = 0; $w -lt 16; $w++) {
+    $bound = Get-NetIPAddress -InterfaceAlias $ifName -AddressFamily IPv4 -ErrorAction SilentlyContinue | Where-Object { $_.IPAddress -eq $brainIp }
+    if ($bound) { break }
+    Start-Sleep -Milliseconds 500
+}
 
-Write-Host "[2/4] Opening Windows Firewall for ICMP and Brain Dashboard port $brainPort..."
-New-NetFirewallRule -DisplayName "NOC Brain ICMPv4" -Protocol ICMPv4 -IcmpType 8 -Direction Inbound -Action Allow -ErrorAction SilentlyContinue | Out-Null
-New-NetFirewallRule -DisplayName "NOC Brain Dashboard" -Protocol TCP -LocalPort $brainPort -Direction Inbound -Action Allow -ErrorAction SilentlyContinue | Out-Null
+Write-Host "[2/4] Opening Windows Firewall (Any profile) for ICMP, Brain :$brainPort, Agent :9100..."
+New-NetFirewallRule -DisplayName "NOC Brain ICMPv4" -Protocol ICMPv4 -IcmpType 8 -Direction Inbound -Profile Any -Action Allow -ErrorAction SilentlyContinue | Out-Null
+New-NetFirewallRule -DisplayName "NOC Brain Dashboard" -Protocol TCP -LocalPort $brainPort,9100 -Direction Inbound -Profile Any -Action Allow -ErrorAction SilentlyContinue | Out-Null
 
 Write-Host "[3/4] Adding static route to Edge ($edgeIp) via Error Controller ($ctrlIp)..."
 route delete $edgeIp 2>$null | Out-Null
-route add $edgeIp mask 255.255.255.255 $ctrlIp
+route add $edgeIp mask 255.255.255.255 $ctrlIp metric 5
+ping -n 1 -w 400 $ctrlIp 2>$null | Out-Null
 
 Write-Host "[4/4] Checking Python virtual environment..."
 if (-not (Test-Path ".venv\Scripts\uvicorn.exe")) {

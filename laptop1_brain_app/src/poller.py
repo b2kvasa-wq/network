@@ -55,9 +55,9 @@ class WireProbeRunner:
         return rtt_ms, loss_pct
 
     def _ping_host(self, ip: str) -> tuple[bool, float | None, float]:
-        cmd = ["ping", "-n", "4", "-w", "1200", ip] if self._is_win else ["ping", "-c", "4", "-W", "2", ip]
+        cmd = ["ping", "-n", "3", "-w", "750", ip] if self._is_win else ["ping", "-c", "3", "-W", "1", ip]
         try:
-            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=8, check=False)
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=5, check=False)
             rtt, loss = self._parse_ping(proc.stdout or "", proc.returncode)
             return loss < 100.0, rtt, loss
         except (OSError, subprocess.SubprocessError):
@@ -98,7 +98,7 @@ class WireProbeRunner:
 
     def _fetch_json(self, url: str) -> dict[str, Any] | None:
         try:
-            resp = self._session.get(url, timeout=1.5)
+            resp = self._session.get(url, timeout=0.8)
             return resp.json() if resp.ok else None
         except requests.RequestException:
             return None
@@ -248,6 +248,7 @@ class NetworkPoller:
             self._snapshot = {
                 "timestamp": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                 "probe": probe,
+                "peers_interlinked": bool(probe.get("ctrl_agent_ok") and probe.get("edge_agent_ok")),
                 "controller_health": ctrl_health,
                 "edge_health": edge_health,
                 "correlation": correlation,

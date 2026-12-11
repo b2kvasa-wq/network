@@ -185,3 +185,16 @@ Implemented in `laptop1_brain_app/src/rag_engine.py` (`HybridRAGEngine`):
   * Dynamic `OSI LAYER <NAME>` indicator above `1 2 3 4 5 6 7` and `Ctrl+K` filter focus.
   Synced `laptop1_brain_app/lap1.txt` (all 19 blocks) and `laptop3_edge_app/lap3.txt`
   (all 11 blocks), and updated `laptop2_controller_app/HOW_TO_RUN.txt` button labels.
+- [2026-12-12 Fast Multi-Laptop Interlink & Startup Hardening] Made all 3 laptops
+  interlink in ~1s regardless of startup order or hotspot firewall profile:
+  * Windows `setup_windows.ps1` (Lap 1 & Lap 3): added `-Profile Any` on all firewall
+    rules (so Public hotspot networks never drop ICMP/HTTP), waits up to 8s for static
+    IP binding before adding host route `metric 5` via `.20`, and warms ARP immediately.
+  * System 2 (`scripts/set_static_ip.sh` & `controller_app.py`): verifies static IP
+    bind before finishing, probes `.10/.20/.30` concurrently via `ThreadPoolExecutor`,
+    and refreshes mesh every `1000ms`.
+  * System 1 (`config.env`, `poller.py`, `brain_desktop_app.py`, `index.html`): faster
+    parallel timeouts (`0.8s` HTTP, `3x 750ms` ping) and `1.0s-1.2s` live refresh.
+  * System 3 (`edge_agent.py`, `edge_desktop_app.py`): parallel Controller/Brain health
+    checks + faster ICMP ping (`1.2s` interval) exposing live `controller_reachable` and
+    `brain_reachable` across all 3 laptops on screen.

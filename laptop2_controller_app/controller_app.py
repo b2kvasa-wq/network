@@ -9,6 +9,7 @@ import sys
 import threading
 import urllib.request
 from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -754,7 +755,7 @@ class ControllerMainWindow(QMainWindow):
         self._anim_timer.start()
 
         self._poll_timer = QTimer(self)
-        self._poll_timer.setInterval(1500)
+        self._poll_timer.setInterval(1000)
         self._poll_timer.timeout.connect(self._schedule_refresh)
         self._poll_timer.start()
 
@@ -1436,20 +1437,34 @@ class ControllerMainWindow(QMainWindow):
         self._poll_busy = True
 
         def worker() -> None:
-            snap: dict[str, Any] = {"ctrl": None, "brain_up": False, "edge": None}
-            try:
-                snap["ctrl"] = self._api.health()
-            except Exception:
-                snap["ctrl"] = None
-            try:
-                self._api.get_url_json(f"http://{self._brain_ip}:8000/api/state", timeout=0.6)
-                snap["brain_up"] = True
-            except Exception:
-                snap["brain_up"] = False
-            try:
-                snap["edge"] = self._api.get_url_json(f"http://{self._edge_ip}:9100/health", timeout=0.6)
-            except Exception:
-                snap["edge"] = None
+            def check_ctrl():
+                try:
+                    return self._api.health()
+                except Exception:
+                    return None
+
+            def check_brain() -> bool:
+                try:
+                    self._api.get_url_json(f"http://{self._brain_ip}:8000/api/state", timeout=0.5)
+                    return True
+                except Exception:
+                    return False
+
+            def check_edge():
+                try:
+                    return self._api.get_url_json(f"http://{self._edge_ip}:9100/health", timeout=0.5)
+                except Exception:
+                    return None
+
+            with ThreadPoolExecutor(max_workers=3) as pool:
+                f_c = pool.submit(check_ctrl)
+                f_b = pool.submit(check_brain)
+                f_e = pool.submit(check_edge)
+                snap: dict[str, Any] = {
+                    "ctrl": f_c.result(),
+                    "brain_up": f_b.result(),
+                    "edge": f_e.result(),
+                }
             self.mesh_signal.emit(snap)
 
         self._run_async(worker)

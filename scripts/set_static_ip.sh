@@ -15,4 +15,10 @@ GW=${GW:-192.168.1.1}
 echo "Setting static IP ${CONTROLLER_IP}/24 (gateway ${GW}) on '${CONN_NAME}' (${WIFI_IFACE})..."
 nmcli connection modify "${CONN_NAME}" ipv4.method manual ipv4.addresses "${CONTROLLER_IP}/24" ipv4.gateway "${GW}" ipv4.dns "8.8.8.8"
 nmcli connection up "${CONN_NAME}"
+for _ in $(seq 1 10); do
+  if ip -4 -o addr show dev "${WIFI_IFACE}" | grep -q "${CONTROLLER_IP}/"; then
+    break
+  fi
+  sleep 0.5
+done
 ip -br addr show dev "${WIFI_IFACE}"

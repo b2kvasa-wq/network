@@ -9,6 +9,8 @@ import socket
 import socketserver
 import subprocess
 import threading
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -167,19 +169,32 @@ class EdgeServiceManager:
 
 
 class EdgeProbeMonitor:
-    """Continuously probes upstream Brain IP to capture live cascading degradation."""
+    """Continuously probes Controller + Brain in parallel to capture live interlink & faults."""
 
-    def __init__(self, brain_ip: str, interval_sec: float = 2.0) -> None:
+    def __init__(
+        self,
+        brain_ip: str,
+        controller_ip: str = "192.168.1.20",
+        control_port: int = 9100,
+        brain_port: int = 8000,
+        interval_sec: float = 1.2,
+    ) -> None:
         self._brain_ip = brain_ip
+        self._controller_ip = controller_ip
+        self._control_port = control_port
+        self._brain_port = brain_port
         self._interval = interval_sec
         self._lock = threading.Lock()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
+        self._executor = ThreadPoolExecutor(max_workers=3, thread_name_prefix="edge-probe")
         self._state: dict[str, Any] = {
             "upstream_rtt_ms": None,
             "upstream_loss_pct": 0.0,
             "upstream_status": "INITIALIZING",
             "edge_alarm": "NONE",
+            "controller_reachable": False,
+            "brain_reachable": False,
             "last_probe_utc": None,
         }
 
@@ -194,6 +209,7 @@ class EdgeProbeMonitor:
         self._stop.set()
         if self._thread is not None and self._thread.is_alive():
             self._thread.join(timeout=2.5)
+        self._executor.shutdown(wait=False)
 
     def snapshot(self) -> dict[str, Any]:
         with self._lock:
@@ -201,16 +217,29 @@ class EdgeProbeMonitor:
 
     def _ping_once(self) -> tuple[float | None, float]:
         is_win = platform.system().lower().startswith("win")
-        cmd = ["ping", "-n", "4", "-w", "1200", self._brain_ip] if is_win else ["ping", "-c", "4", "-W", "2", self._brain_ip]
+        cmd = ["ping", "-n", "3", "-w", "750", self._brain_ip] if is_win else ["ping", "-c", "3", "-W", "1", self._brain_ip]
         try:
-            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=8, check=False)
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=5, check=False)
             return parse_ping_output(proc.stdout or "", proc.returncode)
         except (OSError, subprocess.SubprocessError):
             return None, 100.0
 
+    @staticmethod
+    def _http_up(url: str) -> bool:
+        try:
+            with urllib.request.urlopen(url, timeout=0.6) as resp:
+                return resp.status == 200
+        except Exception:
+            return False
+
     def _loop(self) -> None:
         while not self._stop.is_set():
-            rtt_ms, loss_pct = self._ping_once()
+            f_ping = self._executor.submit(self._ping_once)
+            f_ctrl = self._executor.submit(self._http_up, f"http://{self._controller_ip}:{self._control_port}/health")
+            f_brain = self._executor.submit(self._http_up, f"http://{self._brain_ip}:{self._brain_port}/api/state")
+            rtt_ms, loss_pct = f_ping.result()
+            ctrl_up = f_ctrl.result()
+            brain_up = f_brain.result()
             status, alarm = classify_edge_state(rtt_ms, loss_pct)
             with self._lock:
                 self._state.update(
@@ -219,6 +248,8 @@ class EdgeProbeMonitor:
                         "upstream_loss_pct": loss_pct,
                         "upstream_status": status,
                         "edge_alarm": alarm,
+                        "controller_reachable": ctrl_up,
+                        "brain_reachable": brain_up,
                         "last_probe_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                     }
                 )
@@ -239,7 +270,11 @@ class EdgeAgentServer:
         t_port = self.cfg.telecom_port if telecom_port is None else telecom_port
         d_port = self.cfg.dns_port if dns_port is None else dns_port
         self.services = EdgeServiceManager(self.cfg.edge_ip, t_port, d_port)
-        self.monitor = EdgeProbeMonitor(self.cfg.brain_ip)
+        self.monitor = EdgeProbeMonitor(
+            self.cfg.brain_ip,
+            controller_ip=self.cfg.controller_ip,
+            control_port=self.cfg.control_port,
+        )
         self._enable_probe = enable_background_probe
         self._t_port = t_port
 

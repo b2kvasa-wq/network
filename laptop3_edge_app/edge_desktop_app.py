@@ -97,6 +97,8 @@ class EdgeDesktopApp:
         self._alarm = "NONE"
         self._rtt_txt = "--"
         self._loss = 0.0
+        self._ctrl_ok = False
+        self._brain_ok = False
         self._seq = 0
 
         self._build_ui()
@@ -415,10 +417,12 @@ class EdgeDesktopApp:
             self._poly(c, tr, p3[0], p3[1], [(-17, -1), (-17, -17), (4, -27), (4, -11)], side_bg, c3, 1.0)
 
             edge_sub = f"192.168.1.30 • {self._alarm}" if self._alarm != "NONE" else "192.168.1.30 • HEALTHY"
+            ctrl_sub = f"192.168.1.20 • {'ONLINE' if self._ctrl_ok else 'WAITING'}"
+            brain_sub = f"192.168.1.10 • {'ONLINE' if self._brain_ok else 'WAITING'}"
             for nx, ny, title, sub, col in (
                 (p1[0], p1[1] + 32, "Tower #402 (Edge)", edge_sub, lcol),
-                (p2[0], p2[1] + 34, "Controller (Router)", "192.168.1.20 • TRANSIT", "#64748b"),
-                (p3[0], p3[1] + 29, "Brain NOC", "192.168.1.10 • POLLER", "#64748b" if self._alarm == "NONE" else c3),
+                (p2[0], p2[1] + 34, "Controller (Router)", ctrl_sub, "#059669" if self._ctrl_ok else "#64748b"),
+                (p3[0], p3[1] + 29, "Brain NOC", brain_sub, "#059669" if (self._brain_ok and self._alarm == "NONE") else ("#64748b" if not self._brain_ok else c3)),
             ):
                 c.create_text(*tr(nx, ny), text=title, fill=txt_col, font=("Segoe UI", max(7, int(8 * self._zoom)), "bold"))
                 c.create_text(*tr(nx, ny + 12), text=sub, fill=col if "NONE" not in sub else "#64748b", font=("Consolas", max(6, int(7 * self._zoom)), "bold"))
@@ -473,6 +477,8 @@ class EdgeDesktopApp:
                 self._rtt_txt = f"{rtt:.0f}ms" if isinstance(rtt, (int, float)) else "TIMEOUT"
                 self._loss = float(data.get("upstream_loss_pct", 0.0))
                 self._alarm = data.get("edge_alarm", "NONE")
+                self._ctrl_ok = bool(data.get("controller_reachable", False))
+                self._brain_ok = bool(data.get("brain_reachable", False))
                 t_up = "UP" if data.get("telecom_port_up") else "DOWN"
                 d_up = "UP" if data.get("dns_port_up") else "OFF"
 
@@ -494,11 +500,13 @@ class EdgeDesktopApp:
             except Exception:
                 if not self._mgr.is_running:
                     self._status = "STOPPED"
+                    self._ctrl_ok = False
+                    self._brain_ok = False
                     self.root.after(0, lambda: set_controls(False))
                     self._set_banner("STATUS: STOPPED (Click ▶ START EDGE TARGET to configure & run)", "#e2e8f0", "#0f172a")
 
         threading.Thread(target=fetch, daemon=True).start()
-        self.root.after(1500, self._poll_loop)
+        self.root.after(1000, self._poll_loop)
 
     def _on_close(self) -> None:
         self._mgr.stop_agent()

@@ -88,6 +88,8 @@ import socket
 import socketserver
 import subprocess
 import threading
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -246,19 +248,32 @@ class EdgeServiceManager:
 
 
 class EdgeProbeMonitor:
-    """Continuously probes upstream Brain IP to capture live cascading degradation."""
+    """Continuously probes Controller + Brain in parallel to capture live interlink & faults."""
 
-    def __init__(self, brain_ip: str, interval_sec: float = 2.0) -> None:
+    def __init__(
+        self,
+        brain_ip: str,
+        controller_ip: str = "192.168.1.20",
+        control_port: int = 9100,
+        brain_port: int = 8000,
+        interval_sec: float = 1.2,
+    ) -> None:
         self._brain_ip = brain_ip
+        self._controller_ip = controller_ip
+        self._control_port = control_port
+        self._brain_port = brain_port
         self._interval = interval_sec
         self._lock = threading.Lock()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
+        self._executor = ThreadPoolExecutor(max_workers=3, thread_name_prefix="edge-probe")
         self._state: dict[str, Any] = {
             "upstream_rtt_ms": None,
             "upstream_loss_pct": 0.0,
             "upstream_status": "INITIALIZING",
             "edge_alarm": "NONE",
+            "controller_reachable": False,
+            "brain_reachable": False,
             "last_probe_utc": None,
         }
 
@@ -273,6 +288,7 @@ class EdgeProbeMonitor:
         self._stop.set()
         if self._thread is not None and self._thread.is_alive():
             self._thread.join(timeout=2.5)
+        self._executor.shutdown(wait=False)
 
     def snapshot(self) -> dict[str, Any]:
         with self._lock:
@@ -280,16 +296,29 @@ class EdgeProbeMonitor:
 
     def _ping_once(self) -> tuple[float | None, float]:
         is_win = platform.system().lower().startswith("win")
-        cmd = ["ping", "-n", "4", "-w", "1200", self._brain_ip] if is_win else ["ping", "-c", "4", "-W", "2", self._brain_ip]
+        cmd = ["ping", "-n", "3", "-w", "750", self._brain_ip] if is_win else ["ping", "-c", "3", "-W", "1", self._brain_ip]
         try:
-            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=8, check=False)
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=5, check=False)
             return parse_ping_output(proc.stdout or "", proc.returncode)
         except (OSError, subprocess.SubprocessError):
             return None, 100.0
 
+    @staticmethod
+    def _http_up(url: str) -> bool:
+        try:
+            with urllib.request.urlopen(url, timeout=0.6) as resp:
+                return resp.status == 200
+        except Exception:
+            return False
+
     def _loop(self) -> None:
         while not self._stop.is_set():
-            rtt_ms, loss_pct = self._ping_once()
+            f_ping = self._executor.submit(self._ping_once)
+            f_ctrl = self._executor.submit(self._http_up, f"http://{self._controller_ip}:{self._control_port}/health")
+            f_brain = self._executor.submit(self._http_up, f"http://{self._brain_ip}:{self._brain_port}/api/state")
+            rtt_ms, loss_pct = f_ping.result()
+            ctrl_up = f_ctrl.result()
+            brain_up = f_brain.result()
             status, alarm = classify_edge_state(rtt_ms, loss_pct)
             with self._lock:
                 self._state.update(
@@ -298,6 +327,8 @@ class EdgeProbeMonitor:
                         "upstream_loss_pct": loss_pct,
                         "upstream_status": status,
                         "edge_alarm": alarm,
+                        "controller_reachable": ctrl_up,
+                        "brain_reachable": brain_up,
                         "last_probe_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                     }
                 )
@@ -318,7 +349,11 @@ class EdgeAgentServer:
         t_port = self.cfg.telecom_port if telecom_port is None else telecom_port
         d_port = self.cfg.dns_port if dns_port is None else dns_port
         self.services = EdgeServiceManager(self.cfg.edge_ip, t_port, d_port)
-        self.monitor = EdgeProbeMonitor(self.cfg.brain_ip)
+        self.monitor = EdgeProbeMonitor(
+            self.cfg.brain_ip,
+            controller_ip=self.cfg.controller_ip,
+            control_port=self.cfg.control_port,
+        )
         self._enable_probe = enable_background_probe
         self._t_port = t_port
 
@@ -515,6 +550,8 @@ class EdgeDesktopApp:
         self._alarm = "NONE"
         self._rtt_txt = "--"
         self._loss = 0.0
+        self._ctrl_ok = False
+        self._brain_ok = False
         self._seq = 0
 
         self._build_ui()
@@ -833,10 +870,12 @@ class EdgeDesktopApp:
             self._poly(c, tr, p3[0], p3[1], [(-17, -1), (-17, -17), (4, -27), (4, -11)], side_bg, c3, 1.0)
 
             edge_sub = f"192.168.1.30 • {self._alarm}" if self._alarm != "NONE" else "192.168.1.30 • HEALTHY"
+            ctrl_sub = f"192.168.1.20 • {'ONLINE' if self._ctrl_ok else 'WAITING'}"
+            brain_sub = f"192.168.1.10 • {'ONLINE' if self._brain_ok else 'WAITING'}"
             for nx, ny, title, sub, col in (
                 (p1[0], p1[1] + 32, "Tower #402 (Edge)", edge_sub, lcol),
-                (p2[0], p2[1] + 34, "Controller (Router)", "192.168.1.20 • TRANSIT", "#64748b"),
-                (p3[0], p3[1] + 29, "Brain NOC", "192.168.1.10 • POLLER", "#64748b" if self._alarm == "NONE" else c3),
+                (p2[0], p2[1] + 34, "Controller (Router)", ctrl_sub, "#059669" if self._ctrl_ok else "#64748b"),
+                (p3[0], p3[1] + 29, "Brain NOC", brain_sub, "#059669" if (self._brain_ok and self._alarm == "NONE") else ("#64748b" if not self._brain_ok else c3)),
             ):
                 c.create_text(*tr(nx, ny), text=title, fill=txt_col, font=("Segoe UI", max(7, int(8 * self._zoom)), "bold"))
                 c.create_text(*tr(nx, ny + 12), text=sub, fill=col if "NONE" not in sub else "#64748b", font=("Consolas", max(6, int(7 * self._zoom)), "bold"))
@@ -891,6 +930,8 @@ class EdgeDesktopApp:
                 self._rtt_txt = f"{rtt:.0f}ms" if isinstance(rtt, (int, float)) else "TIMEOUT"
                 self._loss = float(data.get("upstream_loss_pct", 0.0))
                 self._alarm = data.get("edge_alarm", "NONE")
+                self._ctrl_ok = bool(data.get("controller_reachable", False))
+                self._brain_ok = bool(data.get("brain_reachable", False))
                 t_up = "UP" if data.get("telecom_port_up") else "DOWN"
                 d_up = "UP" if data.get("dns_port_up") else "OFF"
 
@@ -912,11 +953,13 @@ class EdgeDesktopApp:
             except Exception:
                 if not self._mgr.is_running:
                     self._status = "STOPPED"
+                    self._ctrl_ok = False
+                    self._brain_ok = False
                     self.root.after(0, lambda: set_controls(False))
                     self._set_banner("STATUS: STOPPED (Click ▶ START EDGE TARGET to configure & run)", "#e2e8f0", "#0f172a")
 
         threading.Thread(target=fetch, daemon=True).start()
-        self.root.after(1500, self._poll_loop)
+        self.root.after(1000, self._poll_loop)
 
     def _on_close(self) -> None:
         self._mgr.stop_agent()
@@ -970,15 +1013,21 @@ Write-Host "Adapter: $ifName | Static IP: $edgeIp | Gateway: $gw" -ForegroundCol
 Write-Host "[1/4] Setting static IP $edgeIp..."
 netsh interface ip set address name="$ifName" static $edgeIp 255.255.255.0 $gw
 netsh interface ip set dns name="$ifName" static 8.8.8.8
+for ($w = 0; $w -lt 16; $w++) {
+    $bound = Get-NetIPAddress -InterfaceAlias $ifName -AddressFamily IPv4 -ErrorAction SilentlyContinue | Where-Object { $_.IPAddress -eq $edgeIp }
+    if ($bound) { break }
+    Start-Sleep -Milliseconds 500
+}
 
-Write-Host "[2/4] Opening Windows Firewall for ICMP, TCP 9100/8080/53, UDP 53..."
-New-NetFirewallRule -DisplayName "NOC Edge ICMPv4" -Protocol ICMPv4 -IcmpType 8 -Direction Inbound -Action Allow -ErrorAction SilentlyContinue | Out-Null
-New-NetFirewallRule -DisplayName "NOC Edge Ports TCP" -Protocol TCP -LocalPort 9100,8080,53 -Direction Inbound -Action Allow -ErrorAction SilentlyContinue | Out-Null
-New-NetFirewallRule -DisplayName "NOC Edge DNS UDP" -Protocol UDP -LocalPort 53 -Direction Inbound -Action Allow -ErrorAction SilentlyContinue | Out-Null
+Write-Host "[2/4] Opening Windows Firewall (Any profile) for ICMP, TCP 9100/8080/53, UDP 53..."
+New-NetFirewallRule -DisplayName "NOC Edge ICMPv4" -Protocol ICMPv4 -IcmpType 8 -Direction Inbound -Profile Any -Action Allow -ErrorAction SilentlyContinue | Out-Null
+New-NetFirewallRule -DisplayName "NOC Edge Ports TCP" -Protocol TCP -LocalPort 9100,8080,53 -Direction Inbound -Profile Any -Action Allow -ErrorAction SilentlyContinue | Out-Null
+New-NetFirewallRule -DisplayName "NOC Edge DNS UDP" -Protocol UDP -LocalPort 53 -Direction Inbound -Profile Any -Action Allow -ErrorAction SilentlyContinue | Out-Null
 
 Write-Host "[3/4] Adding static route to Brain ($brainIp) via Error Controller ($ctrlIp)..."
 route delete $brainIp 2>$null | Out-Null
-route add $brainIp mask 255.255.255.255 $ctrlIp
+route add $brainIp mask 255.255.255.255 $ctrlIp metric 5
+ping -n 1 -w 400 $ctrlIp 2>$null | Out-Null
 
 Write-Host "[4/4] Checking Python virtual environment..."
 if (-not (Test-Path ".venv\Scripts\uvicorn.exe")) {

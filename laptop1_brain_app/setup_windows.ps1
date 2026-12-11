@@ -35,14 +35,20 @@ Write-Host "Adapter: $ifName | Static IP: $brainIp | Gateway: $gw" -ForegroundCo
 Write-Host "[1/4] Setting static IP $brainIp..."
 netsh interface ip set address name="$ifName" static $brainIp 255.255.255.0 $gw
 netsh interface ip set dns name="$ifName" static 8.8.8.8
+for ($w = 0; $w -lt 16; $w++) {
+    $bound = Get-NetIPAddress -InterfaceAlias $ifName -AddressFamily IPv4 -ErrorAction SilentlyContinue | Where-Object { $_.IPAddress -eq $brainIp }
+    if ($bound) { break }
+    Start-Sleep -Milliseconds 500
+}
 
-Write-Host "[2/4] Opening Windows Firewall for ICMP and Brain Dashboard port $brainPort..."
-New-NetFirewallRule -DisplayName "NOC Brain ICMPv4" -Protocol ICMPv4 -IcmpType 8 -Direction Inbound -Action Allow -ErrorAction SilentlyContinue | Out-Null
-New-NetFirewallRule -DisplayName "NOC Brain Dashboard" -Protocol TCP -LocalPort $brainPort -Direction Inbound -Action Allow -ErrorAction SilentlyContinue | Out-Null
+Write-Host "[2/4] Opening Windows Firewall (Any profile) for ICMP, Brain :$brainPort, Agent :9100..."
+New-NetFirewallRule -DisplayName "NOC Brain ICMPv4" -Protocol ICMPv4 -IcmpType 8 -Direction Inbound -Profile Any -Action Allow -ErrorAction SilentlyContinue | Out-Null
+New-NetFirewallRule -DisplayName "NOC Brain Dashboard" -Protocol TCP -LocalPort $brainPort,9100 -Direction Inbound -Profile Any -Action Allow -ErrorAction SilentlyContinue | Out-Null
 
 Write-Host "[3/4] Adding static route to Edge ($edgeIp) via Error Controller ($ctrlIp)..."
 route delete $edgeIp 2>$null | Out-Null
-route add $edgeIp mask 255.255.255.255 $ctrlIp
+route add $edgeIp mask 255.255.255.255 $ctrlIp metric 5
+ping -n 1 -w 400 $ctrlIp 2>$null | Out-Null
 
 Write-Host "[4/4] Checking Python virtual environment..."
 if (-not (Test-Path ".venv\Scripts\uvicorn.exe")) {

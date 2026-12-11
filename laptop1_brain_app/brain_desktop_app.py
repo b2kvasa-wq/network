@@ -367,7 +367,7 @@ class BrainDesktopApp:
                     self._set_banner("STATUS: STOPPED (Click ▶ START BRAIN NOC to configure & launch)", "#e2e8f0", "#0f172a")
 
         threading.Thread(target=fetch, daemon=True).start()
-        self.root.after(1500, self._poll_loop)
+        self.root.after(1000, self._poll_loop)
 
     def _on_close(self) -> None:
         self._mgr.stop_server()
