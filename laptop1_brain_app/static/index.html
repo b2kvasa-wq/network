@@ -376,6 +376,14 @@
     }
 
     async function inspectAlarm(code) {
+      if (selectedPreview === code) {
+        selectedPreview = null;
+        renderCatalog();
+        if (!currentAlarm) {
+          document.getElementById('incidentPanel').innerHTML = `<p style="color:var(--muted);">All multi-hop probes green. Click any alarm on the left to inspect its RAG playbook, or inject a fault on System 2.</p>`;
+        }
+        return;
+      }
       selectedPreview = code;
       renderCatalog();
       if (currentAlarm) return;
@@ -390,8 +398,9 @@
       box.innerHTML = items.map(x => {
         const isAct = currentAlarm === x.code;
         const isSel = selectedPreview === x.code;
+        const chevron = (isAct || isSel) ? '▾' : '▸';
         return `<div class="alarm-card ${isAct ? 'active' : (isSel ? 'selected' : '')}" onclick="inspectAlarm('${x.code}')">
-          <div><strong>${isAct ? '🔴 ' : '🟢 '}${x.name}</strong></div>
+          <div><strong>${chevron} ${isAct ? '🔴 ' : '🟢 '}${x.name}</strong></div>
           <div style="font-size:0.7rem;color:var(--muted);">${x.code} • OSI L${x.osi}</div>
           ${(isAct || isSel) ? `<ol class="step-list"><li>Wire probe detects symptom</li><li>Correlates primary root on .20</li><li>RAG retrieves verified fix</li></ol>` : ''}
         </div>`;

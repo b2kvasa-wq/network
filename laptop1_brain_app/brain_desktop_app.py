@@ -109,13 +109,13 @@ class BrainDesktopApp:
 
         self.stop_btn = tk.Button(
             top, text="⏹ STOP & RESTORE", font=("Segoe UI", 9, "bold"),
-            bg="#dc2626", fg="white", bd=0, padx=12, pady=7, cursor="hand2", command=self._on_stop,
+            bg="#dc2626", fg="white", bd=0, padx=12, pady=7, cursor="hand2", state=tk.DISABLED, command=self._on_stop,
         )
         self.stop_btn.pack(side=tk.RIGHT, padx=(4, 10), pady=8)
 
         self.open_btn = tk.Button(
             top, text="🌐 OPEN EXPLORER UI", font=("Segoe UI", 9, "bold"),
-            bg="#1d4ed8", fg="white", bd=0, padx=12, pady=7, cursor="hand2",
+            bg="#1d4ed8", fg="white", bd=0, padx=12, pady=7, cursor="hand2", state=tk.DISABLED,
             command=lambda: webbrowser.open(BASE_URL),
         )
         self.open_btn.pack(side=tk.RIGHT, padx=4, pady=8)
@@ -167,17 +167,23 @@ class BrainDesktopApp:
             for gy in range(18, 195, 24):
                 c.create_oval(gx - 1, gy - 1, gx + 1, gy + 1, fill="#cbd5e1", outline="")
 
-        l12 = "#059669" if self._ctrl_up else "#3b82f6"
-        l23 = "#059669" if (self._edge_up and self._healthy) else ("#dc2626" if not self._healthy else "#3b82f6")
-        self._dash_offset = getattr(self, "_dash_offset", 0) - 2
+        running = self._mgr.is_running
+        l12 = ("#059669" if self._ctrl_up else "#3b82f6") if running else "#94a3b8"
+        l23 = ("#059669" if (self._edge_up and self._healthy) else ("#dc2626" if not self._healthy else "#3b82f6")) if running else "#94a3b8"
+        if running:
+            self._dash_offset = getattr(self, "_dash_offset", 0) - 2
+            self._phase = (self._phase + (0.025 if self._healthy else 0.012)) % 1.0
+        else:
+            self._dash_offset = 0
+
         c.create_line(x1 + 58, y, x2 - 58, y, fill=l12, width=2.5, dash=(6, 5), dashoffset=self._dash_offset)
         c.create_line(x2 + 58, y, x3 - 58, y, fill=l23, width=2.5, dash=(6, 5), dashoffset=self._dash_offset)
 
-        self._phase = (self._phase + (0.025 if self._healthy else 0.012)) % 1.0
-        px1 = (x1 + 58) + self._phase * ((x2 - 58) - (x1 + 58))
-        c.create_oval(px1 - 4.5, y - 4.5, px1 + 4.5, y + 4.5, fill="#1d4ed8", outline="")
-        px2 = (x2 + 58) + self._phase * ((x3 - 58) - (x2 + 58))
-        c.create_oval(px2 - 4.5, y - 4.5, px2 + 4.5, y + 4.5, fill=l23, outline="")
+        if running:
+            px1 = (x1 + 58) + self._phase * ((x2 - 58) - (x1 + 58))
+            c.create_oval(px1 - 4.5, y - 4.5, px1 + 4.5, y + 4.5, fill="#1d4ed8", outline="")
+            px2 = (x2 + 58) + self._phase * ((x3 - 58) - (x2 + 58))
+            c.create_oval(px2 - 4.5, y - 4.5, px2 + 4.5, y + 4.5, fill=l23, outline="")
 
         nodes = [
             (x1, "Laptop 1: Brain NOC", "192.168.1.10 • ACTIVE", "#1d4ed8"),
@@ -225,10 +231,16 @@ class BrainDesktopApp:
         threading.Thread(target=cleanup, daemon=True).start()
 
     def _poll_loop(self) -> None:
+        def set_controls(running: bool) -> None:
+            self.start_btn.config(state=tk.DISABLED if running else tk.NORMAL, text="✓ RUNNING" if running else "▶ START BRAIN NOC")
+            self.stop_btn.config(state=tk.NORMAL if running else tk.DISABLED)
+            self.open_btn.config(state=tk.NORMAL if running else tk.DISABLED)
+
         def fetch() -> None:
             try:
                 with urllib.request.urlopen(f"{BASE_URL}/api/state", timeout=1.2) as resp:
                     data = json.loads(resp.read().decode("utf-8"))
+                self.root.after(0, lambda: set_controls(True))
                 if self._mgr.is_running and not self._opened_browser:
                     self._opened_browser = True
                     self.root.after(0, lambda: webbrowser.open(BASE_URL))
@@ -260,6 +272,7 @@ class BrainDesktopApp:
                 self._ctrl_up = False
                 self._edge_up = False
                 if not self._mgr.is_running:
+                    self.root.after(0, lambda: set_controls(False))
                     self._set_banner("STATUS: STOPPED (Click ▶ START BRAIN NOC to configure & launch)", "#e2e8f0", "#0f172a")
 
         threading.Thread(target=fetch, daemon=True).start()

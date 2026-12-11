@@ -538,7 +538,7 @@ class EdgeDesktopApp:
 
         self.stop_btn = tk.Button(
             self.topbar, text="⏹ STOP & RESTORE WIFI", font=("Segoe UI", 9, "bold"),
-            bg="#dc2626", fg="white", bd=0, padx=12, pady=6, cursor="hand2", command=self._on_stop,
+            bg="#dc2626", fg="white", bd=0, padx=12, pady=6, cursor="hand2", state=tk.DISABLED, command=self._on_stop,
         )
         self.stop_btn.pack(side=tk.RIGHT, padx=4, pady=6)
 
@@ -708,30 +708,36 @@ class EdgeDesktopApp:
             for gy in range(16, h, 22):
                 c.create_oval(gx - 1, gy - 1, gx + 1, gy + 1, fill=dot_col, outline="")
 
-        if self._playing:
+        running = self._mgr.is_running or self._status != "STOPPED"
+        if self._playing and running:
             spd = 0.012 if self._status == "SLOW" else 0.025
             self._phase = (self._phase + spd) % 1.0
             self._dash_offset = (self._dash_offset - 2) % 24
+        else:
+            self._dash_offset = 0
 
-        lcol = "#059669" if self._status == "UP" else ("#d97706" if self._status in ("SLOW", "DEGRADED") else ("#dc2626" if self._status == "DOWN" else "#3b82f6"))
+        lcol = ("#059669" if self._status == "UP" else ("#d97706" if self._status in ("SLOW", "DEGRADED") else ("#dc2626" if self._status == "DOWN" else "#3b82f6"))) if running else "#94a3b8"
+
+        wf_txt = "WORKFLOW IDLE — Click ▶ START EDGE TARGET to begin" if not running else f"LIVE WORKFLOW [{self._status}]: Edge (.30) <-> Controller (.20) <-> Brain (.10)"
+        c.create_text(12, 12, anchor="w", text=wf_txt, fill=lcol, font=("Consolas", 8, "bold"))
 
         if self._view_mode == "SEQUENCE":
             lanes = [(w * 0.2, "Edge (.30)"), (w * 0.5, "Controller (.20)"), (w * 0.8, "Brain (.10)")]
             for lx, t in lanes:
-                c.create_rectangle(lx - 55, 14, lx + 55, 38, fill=card_bg, outline="#1d4ed8", width=1.5)
-                c.create_text(lx, 26, text=t, fill=txt_col, font=("Segoe UI", 8, "bold"))
-                c.create_line(lx, 40, lx, h - 14, fill="#64748b", dash=(5, 4))
-            c.create_line(lanes[0][0], 85, lanes[2][0], 85, fill=lcol, width=2, dash=(6, 5), dashoffset=self._dash_offset)
-            c.create_text(w * 0.5, 72, text=f"Upstream Ping ({self._rtt_txt}, Loss {self._loss:.0f}%)", fill=txt_col, font=("Consolas", 8))
-            c.create_line(lanes[2][0], 145, lanes[0][0], 145, fill=lcol, width=2, dash=(6, 5), dashoffset=self._dash_offset)
-            c.create_text(w * 0.5, 132, text=f"Edge Alarm: {self._alarm}", fill=txt_col, font=("Consolas", 8, "bold"))
+                c.create_rectangle(lx - 55, 28, lx + 55, 52, fill=card_bg, outline="#1d4ed8", width=1.5)
+                c.create_text(lx, 40, text=t, fill=txt_col, font=("Segoe UI", 8, "bold"))
+                c.create_line(lx, 54, lx, h - 14, fill="#64748b", dash=(5, 4))
+            c.create_line(lanes[0][0], 95, lanes[2][0], 95, fill=lcol, width=2, dash=(6, 5), dashoffset=self._dash_offset)
+            c.create_text(w * 0.5, 82, text=f"Upstream Ping ({self._rtt_txt}, Loss {self._loss:.0f}%)", fill=txt_col, font=("Consolas", 8))
+            c.create_line(lanes[2][0], 150, lanes[0][0], 150, fill=lcol, width=2, dash=(6, 5), dashoffset=self._dash_offset)
+            c.create_text(w * 0.5, 137, text=f"Edge Alarm: {self._alarm}", fill=txt_col, font=("Consolas", 8, "bold"))
         else:
-            y = h * 0.52
+            y = h * 0.54
             x1, x2, x3 = w * 0.18, w * 0.50, w * 0.82
             c.create_line(x1 + 60, y, x2 - 60, y, fill=lcol, width=2.5, dash=(6, 5), dashoffset=self._dash_offset)
             c.create_line(x2 + 60, y, x3 - 60, y, fill=lcol, width=2.5, dash=(6, 5), dashoffset=self._dash_offset)
 
-            if self._status != "DOWN":
+            if running and self._status != "DOWN":
                 px = (x1 + 60) + self._phase * ((x3 - 60) - (x1 + 60))
                 c.create_oval(px - 5, y - 5, px + 5, y + 5, fill=lcol, outline="")
 
@@ -781,10 +787,15 @@ class EdgeDesktopApp:
         threading.Thread(target=cleanup, daemon=True).start()
 
     def _poll_loop(self) -> None:
+        def set_controls(running: bool) -> None:
+            self.start_btn.config(state=tk.DISABLED if running else tk.NORMAL, text="✓ RUNNING" if running else "▶ START EDGE TARGET")
+            self.stop_btn.config(state=tk.NORMAL if running else tk.DISABLED)
+
         def fetch() -> None:
             try:
                 with urllib.request.urlopen(f"{BASE_URL}/health", timeout=1.2) as resp:
                     data = json.loads(resp.read().decode("utf-8"))
+                self.root.after(0, lambda: set_controls(True))
                 self._status = data.get("upstream_status", "UP")
                 rtt = data.get("upstream_rtt_ms")
                 self._rtt_txt = f"{rtt:.0f}ms" if isinstance(rtt, (int, float)) else "TIMEOUT"
@@ -811,6 +822,7 @@ class EdgeDesktopApp:
             except Exception:
                 if not self._mgr.is_running:
                     self._status = "STOPPED"
+                    self.root.after(0, lambda: set_controls(False))
                     self._set_banner("STATUS: STOPPED (Click ▶ START EDGE TARGET to configure & run)", "#e2e8f0", "#0f172a")
 
         threading.Thread(target=fetch, daemon=True).start()

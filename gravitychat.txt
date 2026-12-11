@@ -156,3 +156,8 @@ Implemented in `laptop1_brain_app/src/rag_engine.py` (`HybridRAGEngine`):
   displaying BOTH original component names and active error names, clickable OSI 1-7
   and alarm preview cards, 5-node isometric layout (Brain, Controller, Edge, DNS :53,
   Telecom :8080), and Packet Flow playback controls (`1x/2x/0.5x`, `PLAY/PAUSE`, `STEP`, `CLEAR`).
+- [2026-12-12 UX & Auth Fix] Fixed compact top-bar height, removed sidebar widget ghosting
+  via `setParent(None)`, added true accordion open/close toggle on all fault/alarm cards,
+  enforced universal Start/Stop/Reset/Inject button enable rules, synced live workflow
+  animation strictly to running state (`ACTIVE WORKFLOW` step tracker), and added native
+  KDE `kdialog -> sudo -S` authentication fallback before `pkexec` on Laptop 2.

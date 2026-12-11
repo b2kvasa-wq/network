@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
 import sys
 import threading
@@ -51,7 +52,7 @@ FAULTS: tuple[dict[str, Any], ...] = (
         "summary": "Drops all transit frames across CoreRouter-B while keeping port 9100 management open.",
         "steps": [
             "1. Inject iptables FORWARD DROP rule",
-            "2. Transit packets vanish (.20 -> .30)",
+            "2. Transit packets blocked (.20 -> .30)",
             "3. Edge Tower raises EDGE-UPSTREAM-TIMEOUT",
             "4. Brain correlates Hop 1 vs Hop 2",
             "5. Heal flushes DROP rules (0% loss)",
@@ -252,14 +253,15 @@ class ControllerApiClient:
 
 
 class TopologyCanvas(QWidget):
-    """Protocol-Explorer isometric & sequence canvas with marching dashed flow."""
+    """Protocol-Explorer isometric & sequence canvas showing live workflow."""
 
     def __init__(self) -> None:
         super().__init__()
-        self.setMinimumHeight(250)
+        self.setMinimumHeight(260)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self._phase = 0.0
         self._dash_offset = 0.0
+        self._workflow_step = 0
         self._playing = True
         self._speed = 1.0
         self._view_mode = "NETWORK"
@@ -291,8 +293,7 @@ class TopologyCanvas(QWidget):
         self.update()
 
     def step_once(self) -> None:
-        self._phase = (self._phase + 0.14) % 1.0
-        self._dash_offset = (self._dash_offset - 3.0) % 24.0
+        self._advance_animation(0.18, 3.2)
         self.update()
 
     def update_state(
@@ -309,15 +310,23 @@ class TopologyCanvas(QWidget):
         self._active_faults = set(active_faults)
         self._selected_code = selected_code
 
-    def tick(self) -> None:
-        if not self._playing:
-            return
-        base_speed = 0.014 * self._speed
+    def _advance_animation(self, dp: float, dd: float) -> None:
+        prev = self._phase
+        self._phase = (self._phase + dp) % 1.0
+        self._dash_offset = (self._dash_offset - dd) % 24.0
+        if self._phase < prev:
+            self._workflow_step = (self._workflow_step + 1) % 5
+
+    def tick(self) -> int:
+        """Advance animation when Controller is running and playing; returns workflow step."""
+        if not self._playing or not self._ctrl_up:
+            return self._workflow_step
+        base_speed = 0.015 * self._speed
         if "LAT-HIGH-003" in self._active_faults or "CONG-Q-004" in self._active_faults:
-            base_speed *= 0.35
-        self._phase = (self._phase + base_speed) % 1.0
-        self._dash_offset = (self._dash_offset - 1.1 * self._speed) % 24.0
+            base_speed *= 0.38
+        self._advance_animation(base_speed, 1.2 * self._speed)
         self.update()
+        return self._workflow_step
 
     def paintEvent(self, _event) -> None:
         p = QPainter(self)
@@ -333,7 +342,6 @@ class TopologyCanvas(QWidget):
 
         p.fillRect(0, 0, w, h, bg)
 
-        # Blueprint dot-matrix background
         p.setPen(QPen(dot_col, 1.4))
         for gx in range(16, w, 22):
             for gy in range(16, h, 22):
@@ -344,123 +352,172 @@ class TopologyCanvas(QWidget):
         else:
             self._paint_network(p, w, h, line_col, text_col, muted_col, card_bg)
 
-    def _draw_dashed_box(self, p: QPainter, rect: QRectF, border_col: QColor, title: str, err_txt: str | None, text_col: QColor, muted_col: QColor) -> None:
+    def _draw_dashed_box(
+        self,
+        p: QPainter,
+        rect: QRectF,
+        border_col: QColor,
+        title: str,
+        sub_txt: str,
+        is_error: bool,
+        text_col: QColor,
+        muted_col: QColor,
+    ) -> None:
         pen = QPen(border_col, 1.4, Qt.PenStyle.CustomDashLine)
         pen.setDashPattern([5, 4])
         p.setPen(pen)
         p.setBrush(Qt.BrushStyle.NoBrush)
-        p.drawRoundedRect(rect, 8, 8)
+        p.drawRoundedRect(rect, 7, 7)
 
         p.setPen(text_col)
         p.setFont(QFont("Noto Sans", 8, QFont.Weight.Bold))
-        p.drawText(QRectF(rect.x(), rect.bottom() - 32, rect.width(), 15), Qt.AlignmentFlag.AlignCenter, title)
-        p.setPen(QColor("#dc2626") if err_txt else muted_col)
-        p.setFont(QFont("monospace", 7, QFont.Weight.Bold if err_txt else QFont.Weight.Normal))
-        p.drawText(QRectF(rect.x(), rect.bottom() - 17, rect.width(), 14), Qt.AlignmentFlag.AlignCenter, err_txt or "HEALTHY")
+        p.drawText(QRectF(rect.x() + 2, rect.bottom() - 31, rect.width() - 4, 15), Qt.AlignmentFlag.AlignCenter, title)
+        p.setPen(QColor("#dc2626") if is_error else muted_col)
+        p.setFont(QFont("monospace", 7, QFont.Weight.Bold if is_error else QFont.Weight.Normal))
+        p.drawText(QRectF(rect.x() + 2, rect.bottom() - 16, rect.width() - 4, 14), Qt.AlignmentFlag.AlignCenter, sub_txt)
 
-    def _draw_marching_link(self, p: QPainter, p1: QPointF, p2: QPointF, col: QColor, active: bool, packet_col: QColor | None = None, drop_mid: bool = False) -> None:
+    def _draw_marching_link(
+        self,
+        p: QPainter,
+        p1: QPointF,
+        p2: QPointF,
+        col: QColor,
+        animating: bool,
+        pkt_col: QColor | None = None,
+        bidirectional: bool = False,
+        drop_mid: bool = False,
+    ) -> None:
         pen = QPen(col, 2.2, Qt.PenStyle.CustomDashLine)
         pen.setDashPattern([6, 5])
-        if active:
+        if animating:
             pen.setDashOffset(self._dash_offset)
         p.setPen(pen)
         p.drawLine(p1, p2)
 
-        if active and packet_col is not None:
-            if drop_mid and self._phase > 0.50:
-                dx = p1.x() + 0.50 * (p2.x() - p1.x())
-                dy = p1.y() + 0.50 * (p2.y() - p1.y()) + (self._phase - 0.50) * 55
-                p.setPen(Qt.PenStyle.NoPen)
-                p.setBrush(QBrush(QColor("#ef4444")))
-                p.drawEllipse(QPointF(dx, dy), 5, 5)
-            else:
-                px = p1.x() + self._phase * (p2.x() - p1.x())
-                py = p1.y() + self._phase * (p2.y() - p1.y())
-                p.setPen(Qt.PenStyle.NoPen)
-                p.setBrush(QBrush(packet_col))
-                p.drawEllipse(QPointF(px, py), 5, 5)
+        if not animating or pkt_col is None:
+            return
+
+        if drop_mid and self._phase > 0.50:
+            dx = p1.x() + 0.50 * (p2.x() - p1.x())
+            dy = p1.y() + 0.50 * (p2.y() - p1.y()) + (self._phase - 0.50) * 44
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QBrush(QColor("#ef4444")))
+            p.drawEllipse(QPointF(dx, dy), 5, 5)
+            return
+
+        px = p1.x() + self._phase * (p2.x() - p1.x())
+        py = p1.y() + self._phase * (p2.y() - p1.y())
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QBrush(pkt_col))
+        p.drawEllipse(QPointF(px, py), 5, 5)
+
+        if bidirectional:
+            rev_t = (1.0 - self._phase)
+            rx = p1.x() + rev_t * (p2.x() - p1.x())
+            ry = p1.y() + rev_t * (p2.y() - p1.y())
+            p.setBrush(QBrush(QColor("#10b981")))
+            p.drawEllipse(QPointF(rx, ry), 4, 4)
 
     def _draw_iso_laptop(self, p: QPainter, cx: float, cy: float, stroke: QColor, fill: QColor, up: bool) -> None:
-        p.setPen(QPen(stroke, 1.8))
+        p.setPen(QPen(stroke, 1.7))
         p.setBrush(QBrush(fill))
-        p.drawPolygon(QPolygonF([QPointF(cx - 32, cy + 6), QPointF(cx + 6, cy - 10), QPointF(cx + 34, cy + 4), QPointF(cx - 4, cy + 20)]))
-        p.drawPolygon(QPolygonF([QPointF(cx - 28, cy + 4), QPointF(cx - 28, cy - 26), QPointF(cx + 8, cy - 42), QPointF(cx + 8, cy - 12)]))
+        p.drawPolygon(QPolygonF([QPointF(cx - 28, cy + 5), QPointF(cx + 5, cy - 8), QPointF(cx + 30, cy + 3), QPointF(cx - 4, cy + 16)]))
+        p.drawPolygon(QPolygonF([QPointF(cx - 25, cy + 3), QPointF(cx - 25, cy - 22), QPointF(cx + 7, cy - 35), QPointF(cx + 7, cy - 10)]))
         p.setBrush(QBrush(QColor("#10b981") if up else QColor("#94a3b8")))
         p.setPen(Qt.PenStyle.NoPen)
-        p.drawEllipse(QPointF(cx + 26, cy - 30), 4.5, 4.5)
+        p.drawEllipse(QPointF(cx + 24, cy - 26), 4, 4)
 
     def _draw_iso_router(self, p: QPainter, cx: float, cy: float, stroke: QColor, fill: QColor) -> None:
-        p.setPen(QPen(stroke, 2.0))
+        p.setPen(QPen(stroke, 1.9))
         p.setBrush(QBrush(fill))
-        p.drawPolygon(QPolygonF([QPointF(cx - 34, cy - 4), QPointF(cx, cy - 20), QPointF(cx + 34, cy - 4), QPointF(cx, cy + 12)]))
-        p.drawPolygon(QPolygonF([QPointF(cx - 34, cy - 4), QPointF(cx, cy + 12), QPointF(cx + 34, cy - 4), QPointF(cx + 34, cy + 10), QPointF(cx, cy + 26), QPointF(cx - 34, cy + 10)]))
-        p.drawLine(QPointF(cx + 8, cy - 14), QPointF(cx + 8, cy - 34))
-        p.drawEllipse(QPointF(cx + 8, cy - 36), 3, 3)
+        p.drawPolygon(QPolygonF([QPointF(cx - 30, cy - 4), QPointF(cx, cy - 18), QPointF(cx + 30, cy - 4), QPointF(cx, cy + 10)]))
+        p.drawPolygon(QPolygonF([QPointF(cx - 30, cy - 4), QPointF(cx, cy + 10), QPointF(cx + 30, cy - 4), QPointF(cx + 30, cy + 9), QPointF(cx, cy + 23), QPointF(cx - 30, cy + 9)]))
+        p.drawLine(QPointF(cx + 8, cy - 12), QPointF(cx + 8, cy - 30))
+        p.drawEllipse(QPointF(cx + 8, cy - 32), 2.8, 2.8)
 
     def _draw_iso_server(self, p: QPainter, cx: float, cy: float, stroke: QColor, fill: QColor, up: bool) -> None:
-        p.setPen(QPen(stroke, 1.8))
+        p.setPen(QPen(stroke, 1.6))
         p.setBrush(QBrush(fill))
-        p.drawPolygon(QPolygonF([QPointF(cx - 20, cy - 22), QPointF(cx + 4, cy - 32), QPointF(cx + 24, cy - 22), QPointF(cx, cy - 12)]))
-        p.drawPolygon(QPolygonF([QPointF(cx - 20, cy - 22), QPointF(cx, cy - 12), QPointF(cx, cy + 18), QPointF(cx - 20, cy + 8)]))
-        p.drawPolygon(QPolygonF([QPointF(cx, cy - 12), QPointF(cx + 24, cy - 22), QPointF(cx + 24, cy + 8), QPointF(cx, cy + 18)]))
+        p.drawPolygon(QPolygonF([QPointF(cx - 16, cy - 16), QPointF(cx + 4, cy - 24), QPointF(cx + 20, cy - 16), QPointF(cx, cy - 8)]))
+        p.drawPolygon(QPolygonF([QPointF(cx - 16, cy - 16), QPointF(cx, cy - 8), QPointF(cx, cy + 14), QPointF(cx - 16, cy + 6)]))
+        p.drawPolygon(QPolygonF([QPointF(cx, cy - 8), QPointF(cx + 20, cy - 16), QPointF(cx + 20, cy + 6), QPointF(cx, cy + 14)]))
         p.setBrush(QBrush(QColor("#10b981") if up else QColor("#94a3b8")))
         p.setPen(Qt.PenStyle.NoPen)
-        p.drawEllipse(QPointF(cx + 28, cy - 28), 4.5, 4.5)
+        p.drawEllipse(QPointF(cx + 24, cy - 22), 4, 4)
 
     def _paint_network(self, p: QPainter, w: int, h: int, line_col: QColor, text_col: QColor, muted_col: QColor, card_bg: QColor) -> None:
-        # Isometric diagonal layout inspired by Protocol Explorer
-        c1 = QPointF(w * 0.16, h * 0.62)  # Laptop 1 Brain (bottom-left)
-        c2 = QPointF(w * 0.48, h * 0.48)  # Laptop 2 Controller Router (center)
-        c3 = QPointF(w * 0.81, h * 0.62)  # Laptop 3 Edge Target Tower (right)
-        c_dns = QPointF(w * 0.68, h * 0.22)  # DNS :53 / DHCP :67-68
-        c_svc = QPointF(w * 0.86, h * 0.24)  # Telecom :8080 / telecom0
+        # Clean non-overlapping 5-node positions
+        c1 = QPointF(w * 0.15, h * 0.65)     # Laptop 1 Brain
+        c2 = QPointF(w * 0.45, h * 0.56)     # Laptop 2 Controller Router
+        c3 = QPointF(w * 0.80, h * 0.65)     # Laptop 3 Edge Tower
+        c_dns = QPointF(w * 0.62, h * 0.22)  # DNS :53 / DHCP :67
+        c_svc = QPointF(w * 0.86, h * 0.22)  # Telecom :8080 / telecom0
 
+        running = self._ctrl_up
         blocked = bool(self._active_faults & {"LINK-DOWN-001", "BGP-ROUTE-FLAP-007"})
         pkt_drop = "PKT-DROP-002" in self._active_faults
+        mtu_err = "CFG-MTU-MISMATCH-010" in self._active_faults
         degraded = bool(self._active_faults & {"PKT-DROP-002", "LAT-HIGH-003", "CONG-Q-004", "CFG-MTU-MISMATCH-010"})
         dns_err = bool(self._active_faults & {"DNS-TIMEOUT-005", "DHCP-EXHAUST-006"})
         svc_err = "IF-ADMIN-DOWN-009" in self._active_faults
 
-        flow_active = True  # Always show live marching blueprint flow; speed/color reflects real state
-        hop1_col = QColor("#059669") if self._ctrl_up else QColor("#3b82f6")
-        hop2_col = QColor("#dc2626") if blocked else (QColor("#d97706") if degraded else (QColor("#059669") if self._ctrl_up else QColor("#3b82f6")))
-        dns_col = QColor("#dc2626") if dns_err else QColor("#0284c7")
-        svc_col = QColor("#dc2626") if svc_err else QColor("#059669")
+        idle_col = QColor("#94a3b8")
+        hop1_col = (QColor("#059669") if self._ctrl_up else idle_col) if running else idle_col
+        hop2_col = (QColor("#dc2626") if blocked else (QColor("#d97706") if degraded else QColor("#059669"))) if running else idle_col
+        dns_col = (QColor("#dc2626") if dns_err else QColor("#0284c7")) if running else idle_col
+        svc_col = (QColor("#dc2626") if svc_err else QColor("#059669")) if running else idle_col
 
-        # Marching dashed links
-        self._draw_marching_link(p, QPointF(c1.x() + 45, c1.y() - 10), QPointF(c2.x() - 45, c2.y() + 2), hop1_col, flow_active, QColor("#1d4ed8"))
-        self._draw_marching_link(p, QPointF(c2.x() + 45, c2.y() + 4), QPointF(c3.x() - 36, c3.y() - 8), hop2_col, not blocked, QColor("#d97706") if degraded else QColor("#059669"), drop_mid=pkt_drop)
-        self._draw_marching_link(p, QPointF(c2.x() + 22, c2.y() - 20), QPointF(c_dns.x() - 24, c_dns.y() + 10), dns_col, not dns_err, QColor("#0284c7"))
-        self._draw_marching_link(p, QPointF(c2.x() + 36, c2.y() - 12), QPointF(c_svc.x() - 24, c_svc.y() + 10), svc_col, not svc_err, QColor("#059669"))
+        # Live workflow status ribbon at top-left of canvas
+        if not running:
+            wf_txt = "WORKFLOW IDLE — Click ▶ START to begin 3-laptop network flow"
+            wf_col = muted_col
+        elif self._active_faults:
+            active_code = sorted(self._active_faults)[0]
+            steps = FAULT_BY_CODE.get(active_code, FAULTS[0])["steps"]
+            wf_txt = f"ACTIVE WORKFLOW [{active_code}]: {steps[self._workflow_step % len(steps)]}"
+            wf_col = QColor("#dc2626")
+        else:
+            healthy_steps = [
+                "1. Brain (:8000) probing Controller & Edge every 2s",
+                "2. Controller (.20) forwarding transit packets (ip_forward=1)",
+                "3. Edge Tower (.30) responding on :8080 & DNS :53",
+                "4. Out-of-Band /health telemetry verified (0% loss)",
+                "5. All 3 laptops synchronized — ready for fault injection",
+            ]
+            wf_txt = f"LIVE WORKFLOW [HEALTHY]: {healthy_steps[self._workflow_step % len(healthy_steps)]}"
+            wf_col = QColor("#059669")
 
-        if blocked:
-            bx, by = (c2.x() + c3.x()) * 0.5, (c2.y() + c3.y()) * 0.5
+        p.setPen(wf_col)
+        p.setFont(QFont("monospace", 8, QFont.Weight.Bold))
+        p.drawText(QRectF(12, 6, w - 24, 18), Qt.AlignmentFlag.AlignLeft, wf_txt)
+
+        # Marching dashed links connecting cleanly to dashed box perimeters
+        self._draw_marching_link(p, QPointF(c1.x() + 72, c1.y() - 6), QPointF(c2.x() - 82, c2.y() + 6), hop1_col, running, QColor("#1d4ed8"), bidirectional=not blocked)
+        self._draw_marching_link(p, QPointF(c2.x() + 82, c2.y() + 6), QPointF(c3.x() - 80, c3.y() - 6), hop2_col, running and not blocked, QColor("#d97706") if degraded else QColor("#059669"), bidirectional=(not degraded and not blocked), drop_mid=(pkt_drop or mtu_err))
+        self._draw_marching_link(p, QPointF(c2.x() + 20, c2.y() - 42), QPointF(c_dns.x() - 68, c_dns.y() + 18), dns_col, running and not dns_err, QColor("#0284c7"))
+        self._draw_marching_link(p, QPointF(c2.x() + 82, c2.y() - 16), QPointF(c_svc.x() - 24, c_svc.y() + 48), svc_col, running and not svc_err, QColor("#059669"))
+
+        if running and blocked:
+            bx, by = (c2.x() + 82 + c3.x() - 80) * 0.5, (c2.y() + c3.y()) * 0.5
             p.setPen(QPen(QColor("#dc2626"), 3))
-            p.drawLine(QPointF(bx - 8, by - 14), QPointF(bx + 8, by + 14))
-            p.drawLine(QPointF(bx + 8, by - 14), QPointF(bx - 8, by + 14))
+            p.drawLine(QPointF(bx - 8, by - 12), QPointF(bx + 8, by + 12))
+            p.drawLine(QPointF(bx + 8, by - 12), QPointF(bx - 8, by + 12))
 
-        # Dashed "- - - - -" container boxes with Original Name + Error Name
-        active_str = ", ".join(sorted(self._active_faults)) if self._active_faults else None
-        self._draw_dashed_box(p, QRectF(c1.x() - 74, c1.y() - 52, 148, 108), hop1_col, f"Brain ({self._brain_ip})", "CONNECTED" if self._brain_up else "STANDBY", text_col, muted_col)
-        ctrl_err = f"ERR: {active_str}" if active_str else ("RUNNING" if self._ctrl_up else "STOPPED")
-        self._draw_dashed_box(p, QRectF(c2.x() - 88, c2.y() - 48, 176, 104), QColor("#dc2626") if active_str else hop1_col, f"Controller ({self._ctrl_ip})", ctrl_err if active_str else None, text_col, muted_col)
-        edge_err = f"CASCADE: {active_str}" if active_str else None
-        self._draw_dashed_box(p, QRectF(c3.x() - 74, c3.y() - 50, 148, 106), hop2_col, f"Edge Tower ({self._edge_ip})", edge_err, text_col, muted_col)
+        # Dashed "- - - - -" containers with Original Name + Error Name
+        active_str = ", ".join(sorted(self._active_faults)) if self._active_faults else ""
+        self._draw_dashed_box(p, QRectF(c1.x() - 72, c1.y() - 44, 144, 94), hop1_col, f"Brain ({self._brain_ip})", "CONNECTED" if self._brain_up else ("READY" if running else "STANDBY"), False, text_col, muted_col)
+        self._draw_dashed_box(p, QRectF(c2.x() - 82, c2.y() - 42, 164, 92), QColor("#dc2626") if active_str else hop1_col, f"Controller ({self._ctrl_ip})", f"ERR: {active_str}" if active_str else ("RUNNING" if running else "STOPPED"), bool(active_str), text_col, muted_col)
+        self._draw_dashed_box(p, QRectF(c3.x() - 80, c3.y() - 44, 160, 94), hop2_col, f"Edge Tower ({self._edge_ip})", f"CASCADE: {active_str}" if active_str else ("CONNECTED" if self._edge_up else "STANDBY"), bool(active_str), text_col, muted_col)
 
-        # Draw isometric icons inside containers
-        self._draw_iso_laptop(p, c1.x(), c1.y() - 8, line_col, card_bg, self._brain_up)
-        self._draw_iso_router(p, c2.x(), c2.y() - 8, QColor("#dc2626") if active_str else line_col, card_bg)
+        self._draw_dashed_box(p, QRectF(c_dns.x() - 68, c_dns.y() - 28, 136, 76), dns_col, "DNS :53 / DHCP :67", "ERR: BLOCKED" if dns_err else ("ACTIVE" if running else "IDLE"), dns_err, text_col, muted_col)
+        self._draw_dashed_box(p, QRectF(c_svc.x() - 72, c_svc.y() - 28, 144, 76), svc_col, "Telecom :8080", "ERR: DOWN" if svc_err else ("telecom0 UP" if running else "IDLE"), svc_err, text_col, muted_col)
+
+        # Draw isometric icons cleanly centered in upper half of each box
+        self._draw_iso_laptop(p, c1.x(), c1.y() - 10, line_col, card_bg, self._brain_up)
+        self._draw_iso_router(p, c2.x(), c2.y() - 12, QColor("#dc2626") if active_str else line_col, card_bg)
         self._draw_iso_server(p, c3.x(), c3.y() - 10, line_col, card_bg, self._edge_up)
-
-        # Sub-nodes (DNS/DHCP + Telecom :8080)
-        self._draw_iso_server(p, c_dns.x(), c_dns.y(), dns_col, card_bg, not dns_err)
-        p.setPen(QColor("#dc2626") if dns_err else text_col)
-        p.setFont(QFont("monospace", 7, QFont.Weight.Bold))
-        p.drawText(QRectF(c_dns.x() - 70, c_dns.y() + 20, 140, 14), Qt.AlignmentFlag.AlignCenter, "ERR: DNS/DHCP BLOCK" if dns_err else "DNS :53 / DHCP :67")
-
-        self._draw_iso_server(p, c_svc.x(), c_svc.y(), svc_col, card_bg, not svc_err)
-        p.setPen(QColor("#dc2626") if svc_err else text_col)
-        p.drawText(QRectF(c_svc.x() - 70, c_svc.y() + 20, 140, 14), Qt.AlignmentFlag.AlignCenter, "ERR: IF-ADMIN-DOWN" if svc_err else "Telecom :8080 / telecom0")
+        self._draw_iso_server(p, c_dns.x(), c_dns.y() - 6, dns_col, card_bg, running and not dns_err)
+        self._draw_iso_server(p, c_svc.x(), c_svc.y() - 6, svc_col, card_bg, running and not svc_err)
 
     def _paint_sequence(self, p: QPainter, w: int, h: int, line_col: QColor, text_col: QColor, muted_col: QColor, card_bg: QColor) -> None:
         lanes = [
@@ -482,16 +539,17 @@ class TopologyCanvas(QWidget):
 
         fault = FAULT_BY_CODE.get(self._selected_code, FAULTS[0])
         is_active = self._selected_code in self._active_faults
+        running = self._ctrl_up
         msgs = [
-            (0, 1, "GET /health (:9100) [OOB Exempt]", QColor("#0284c7")),
-            (0, 2, f"Probe {fault['proto']} -> Edge", QColor("#dc2626") if is_active else QColor("#059669")),
-            (2, 1, f"ERR: {fault['code']}" if is_active else "200 OK / EDGE-TOWER-402-OK", QColor("#d97706") if is_active else QColor("#059669")),
-            (0, 1, f"POST /heal/{fault['code']}", QColor("#7c3aed")),
+            (0, 1, "GET /health (:9100) [OOB Exempt]", QColor("#0284c7") if running else muted_col),
+            (0, 2, f"Probe {fault['proto']} -> Edge", QColor("#dc2626") if is_active else (QColor("#059669") if running else muted_col)),
+            (2, 1, f"ERR: {fault['code']}" if is_active else "200 OK / EDGE-TOWER-402-OK", QColor("#d97706") if is_active else (QColor("#059669") if running else muted_col)),
+            (0, 1, f"POST /heal/{fault['code']}", QColor("#7c3aed") if running else muted_col),
         ]
         for idx, (s_i, d_i, label, col) in enumerate(msgs):
             y = 66 + idx * 42
             sx, dx = lanes[s_i][0], lanes[d_i][0]
-            self._draw_marching_link(p, QPointF(sx, y), QPointF(dx, y), col, True, col)
+            self._draw_marching_link(p, QPointF(sx, y), QPointF(dx, y), col, running, col)
             p.setPen(text_col)
             p.setFont(QFont("monospace", 8, QFont.Weight.Bold))
             p.drawText(QRectF(min(sx, dx), y - 16, abs(dx - sx), 14), Qt.AlignmentFlag.AlignCenter, label)
@@ -511,6 +569,7 @@ class ControllerMainWindow(QMainWindow):
         self._server_proc: subprocess.Popen[str] | None = None
         self._active_faults: set[str] = set()
         self._selected_code: str = "CFG-MTU-MISMATCH-010"
+        self._expanded_code: str | None = "CFG-MTU-MISMATCH-010"
         self._category: str = "ALL"
         self._dark = False
         self._playing = True
@@ -518,10 +577,11 @@ class ControllerMainWindow(QMainWindow):
         self._packet_seq = 0
         self._packet_rows: deque[tuple[str, str, str, str, str, str]] = deque(maxlen=40)
         self._last_snapshot_sig: tuple[Any, ...] | None = None
+        self._last_wf_step = -1
 
         self.setWindowTitle("System 2 — Error Controller PC 2 (NOC Protocol Explorer)")
         self.resize(1220, 760)
-        self.setMinimumSize(920, 620)
+        self.setMinimumSize(940, 640)
         self._build_ui()
 
         self.log_signal.connect(self._append_log)
@@ -529,7 +589,7 @@ class ControllerMainWindow(QMainWindow):
 
         self._anim_timer = QTimer(self)
         self._anim_timer.setInterval(33)
-        self._anim_timer.timeout.connect(self.canvas.tick)
+        self._anim_timer.timeout.connect(self._on_anim_tick)
         self._anim_timer.start()
 
         self._poll_timer = QTimer(self)
@@ -540,6 +600,7 @@ class ControllerMainWindow(QMainWindow):
         self._apply_theme()
         self._rebuild_fault_list()
         self._update_inspector()
+        self._update_button_states(False)
         self._schedule_refresh()
 
     def _build_ui(self) -> None:
@@ -549,15 +610,16 @@ class ControllerMainWindow(QMainWindow):
         root_layout.setContentsMargins(8, 6, 8, 6)
         root_layout.setSpacing(6)
 
-        # TOP BAR
+        # COMPACT TOP BAR (Fixed vertical height so it never stretches)
         topbar = QFrame()
         topbar.setObjectName("CardFrame")
+        topbar.setFixedHeight(56)
         top_layout = QHBoxLayout(topbar)
-        top_layout.setContentsMargins(10, 6, 10, 6)
-        top_layout.setSpacing(8)
+        top_layout.setContentsMargins(10, 4, 10, 4)
+        top_layout.setSpacing(10)
 
         title_col = QVBoxLayout()
-        title_col.setSpacing(1)
+        title_col.setSpacing(0)
         self.title_lbl = QLabel("NOC FAULT EXPLORER — SYSTEM 2")
         self.title_lbl.setFont(QFont("Noto Sans", 11, QFont.Weight.Bold))
         self.sub_lbl = QLabel(f"Error Controller ({self._ctrl_ip}) • Real OS Fault Injector")
@@ -566,7 +628,6 @@ class ControllerMainWindow(QMainWindow):
         title_col.addWidget(self.sub_lbl)
         top_layout.addLayout(title_col)
 
-        # Clickable OSI Layer 1-7 buttons
         osi_wrap = QVBoxLayout()
         osi_wrap.setSpacing(2)
         osi_hdr = QLabel("OSI LAYER")
@@ -577,7 +638,7 @@ class ControllerMainWindow(QMainWindow):
         self._osi_btns: dict[int, QPushButton] = {}
         for layer_num in range(1, 8):
             btn = QPushButton(str(layer_num))
-            btn.setFixedSize(24, 22)
+            btn.setFixedSize(22, 20)
             btn.clicked.connect(lambda _c=False, ln=layer_num: self._select_by_osi(ln))
             self._osi_btns[layer_num] = btn
             osi_row.addWidget(btn)
@@ -586,25 +647,25 @@ class ControllerMainWindow(QMainWindow):
 
         self.search_box = QLineEdit()
         self.search_box.setPlaceholderText("Filter errors (MTU, DNS, 002)...")
-        self.search_box.setMinimumWidth(140)
-        self.search_box.setMaximumWidth(210)
+        self.search_box.setClearButtonEnabled(True)
+        self.search_box.setFixedWidth(190)
         self.search_box.textChanged.connect(self._rebuild_fault_list)
         top_layout.addWidget(self.search_box)
 
         top_layout.addStretch()
 
         self.start_btn = QPushButton("▶ START")
-        self.start_btn.setStyleSheet("background-color:#059669;color:white;border:none;padding:7px 12px;border-radius:6px;font-weight:bold;")
+        self.start_btn.setMinimumWidth(98)
         self.start_btn.clicked.connect(self._on_start_clicked)
         top_layout.addWidget(self.start_btn)
 
         self.stop_btn = QPushButton("⏹ STOP && RESTORE")
-        self.stop_btn.setStyleSheet("background-color:#dc2626;color:white;border:none;padding:7px 12px;border-radius:6px;font-weight:bold;")
+        self.stop_btn.setMinimumWidth(128)
         self.stop_btn.clicked.connect(self._on_stop_clicked)
         top_layout.addWidget(self.stop_btn)
 
         self.reset_btn = QPushButton("↺ RESET ALL")
-        self.reset_btn.setStyleSheet("background-color:#d97706;color:white;border:none;padding:7px 10px;border-radius:6px;font-weight:bold;")
+        self.reset_btn.setMinimumWidth(94)
         self.reset_btn.clicked.connect(self._on_reset_faults)
         top_layout.addWidget(self.reset_btn)
 
@@ -621,7 +682,7 @@ class ControllerMainWindow(QMainWindow):
         # LEFT SIDEBAR
         left_panel = QFrame()
         left_panel.setObjectName("CardFrame")
-        left_panel.setMinimumWidth(240)
+        left_panel.setMinimumWidth(250)
         left_layout = QVBoxLayout(left_panel)
         left_layout.setContentsMargins(8, 8, 8, 8)
         left_layout.setSpacing(6)
@@ -666,6 +727,8 @@ class ControllerMainWindow(QMainWindow):
         c_top.addWidget(self.seq_view_btn)
         c_top.addStretch()
         self.status_pill = QLabel("STATUS: STOPPED")
+        self.status_pill.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        self.status_pill.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         self.status_pill.setFont(QFont("monospace", 9, QFont.Weight.Bold))
         c_top.addWidget(self.status_pill)
         c_layout.addLayout(c_top)
@@ -675,7 +738,7 @@ class ControllerMainWindow(QMainWindow):
         c_layout.addWidget(self.canvas)
         center_split.addWidget(center_panel)
 
-        # BOTTOM: Packet Flow (with PLAY/STEP/RESET) + Controller Activity Terminal
+        # BOTTOM: Packet Flow + Controller Setup & Activity Terminal
         bottom_split = QSplitter(Qt.Orientation.Horizontal)
         bottom_split.setChildrenCollapsible(False)
 
@@ -685,7 +748,7 @@ class ControllerMainWindow(QMainWindow):
         pkt_layout.setContentsMargins(8, 6, 8, 6)
         pkt_layout.setSpacing(4)
         pkt_hdr_row = QHBoxLayout()
-        pkt_hdr = QLabel("PACKET FLOW  ● HTTP  ● FAULT  ● HEAL")
+        pkt_hdr = QLabel("PACKET FLOW")
         pkt_hdr.setFont(QFont("Noto Sans", 8, QFont.Weight.Bold))
         pkt_hdr_row.addWidget(pkt_hdr)
         pkt_hdr_row.addStretch()
@@ -721,9 +784,15 @@ class ControllerMainWindow(QMainWindow):
         term_layout = QVBoxLayout(term_panel)
         term_layout.setContentsMargins(8, 6, 8, 6)
         term_layout.setSpacing(4)
-        term_hdr = QLabel("CONTROLLER SETUP && ACTIVITY TERMINAL")
+        term_hdr_row = QHBoxLayout()
+        term_hdr = QLabel("CONTROLLER SETUP & ACTIVITY TERMINAL")
         term_hdr.setFont(QFont("Noto Sans", 8, QFont.Weight.Bold))
-        term_layout.addWidget(term_hdr)
+        term_hdr_row.addWidget(term_hdr)
+        term_hdr_row.addStretch()
+        clr_log_btn = QPushButton("Clear")
+        clr_log_btn.clicked.connect(lambda: self.log_view.clear())
+        term_hdr_row.addWidget(clr_log_btn)
+        term_layout.addLayout(term_hdr_row)
         self.log_view = QTextEdit()
         self.log_view.setReadOnly(True)
         term_layout.addWidget(self.log_view)
@@ -736,12 +805,18 @@ class ControllerMainWindow(QMainWindow):
         center_split.setStretchFactor(1, 2)
         mid_split.addWidget(center_split)
 
-        # RIGHT PANEL: Responsive Grid Specs + Fault Controls
+        # RIGHT PANEL (Scrollable so specs & 3-laptop connectivity never clip)
         right_panel = QFrame()
         right_panel.setObjectName("CardFrame")
-        right_panel.setMinimumWidth(240)
-        r_layout = QVBoxLayout(right_panel)
-        r_layout.setContentsMargins(8, 8, 8, 8)
+        right_panel.setMinimumWidth(250)
+        r_outer = QVBoxLayout(right_panel)
+        r_outer.setContentsMargins(6, 6, 6, 6)
+        r_scroll = QScrollArea()
+        r_scroll.setWidgetResizable(True)
+        r_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        r_inner = QWidget()
+        r_layout = QVBoxLayout(r_inner)
+        r_layout.setContentsMargins(4, 4, 4, 4)
         r_layout.setSpacing(6)
 
         self.ov_title = QLabel("FAULT OVERVIEW")
@@ -795,6 +870,8 @@ class ControllerMainWindow(QMainWindow):
         self.node_mesh_lbl.setFont(QFont("monospace", 8))
         r_layout.addWidget(self.node_mesh_lbl)
         r_layout.addStretch()
+        r_scroll.setWidget(r_inner)
+        r_outer.addWidget(r_scroll)
 
         mid_split.addWidget(right_panel)
         mid_split.setStretchFactor(0, 2)
@@ -813,6 +890,7 @@ class ControllerMainWindow(QMainWindow):
                 QLineEdit, QComboBox { background-color: #090f1d; border: 1px solid #334155; border-radius: 5px; padding: 4px 7px; color: #e2e8f0; }
                 QPushButton { background-color: #1e293b; border: 1px solid #334155; border-radius: 5px; padding: 5px 9px; color: #e2e8f0; font-weight: bold; }
                 QPushButton:hover { background-color: #334155; }
+                QPushButton:disabled { background-color: #1e293b; color: #64748b; border-color: #1e293b; }
                 QTableWidget { background-color: #090f1d; color: #cbd5e1; gridline-color: #1e293b; font-family: monospace; font-size: 11px; border: none; }
                 QHeaderView::section { background-color: #13203b; color: #94a3b8; border: 1px solid #233252; padding: 3px; font-weight: bold; }
                 QTextEdit { background-color: #070b14; border: 1px solid #1e293b; border-radius: 6px; color: #a7f3d0; font-family: monospace; font-size: 11px; }
@@ -828,6 +906,7 @@ class ControllerMainWindow(QMainWindow):
                 QLineEdit, QComboBox { background-color: #f8fafc; border: 1px solid #cbd5e1; border-radius: 5px; padding: 4px 7px; color: #0f172a; }
                 QPushButton { background-color: #f1f5f9; border: 1px solid #cbd5e1; border-radius: 5px; padding: 5px 9px; color: #1e293b; font-weight: bold; }
                 QPushButton:hover { background-color: #e2e8f0; }
+                QPushButton:disabled { background-color: #e2e8f0; color: #94a3b8; border-color: #cbd5e1; }
                 QTableWidget { background-color: #ffffff; color: #0f172a; gridline-color: #e2e8f0; font-family: monospace; font-size: 11px; border: none; }
                 QHeaderView::section { background-color: #f1f5f9; color: #334155; border: 1px solid #cbd5e1; padding: 3px; font-weight: bold; }
                 QTextEdit { background-color: #0f172a; border: 1px solid #cbd5e1; border-radius: 6px; color: #a7f3d0; font-family: monospace; font-size: 11px; }
@@ -836,14 +915,38 @@ class ControllerMainWindow(QMainWindow):
             self.theme_btn.setText("🌙 Dark")
         self._update_active_tabs()
         self._update_osi_bar()
+        self._update_button_states(self.canvas._ctrl_up)
+
+    def _update_button_states(self, ctrl_up: bool) -> None:
+        """Enforce standard universal button enable/disable rules."""
+        self.start_btn.setEnabled(not ctrl_up)
+        self.start_btn.setText("✓ RUNNING" if ctrl_up else "▶ START")
+        self.start_btn.setStyleSheet(
+            "background-color:#065f46;color:#a7f3d0;border:none;padding:6px 12px;border-radius:5px;font-weight:bold;"
+            if ctrl_up
+            else "background-color:#059669;color:white;border:none;padding:6px 12px;border-radius:5px;font-weight:bold;"
+        )
+        self.stop_btn.setEnabled(ctrl_up)
+        self.stop_btn.setStyleSheet(
+            "background-color:#dc2626;color:white;border:none;padding:6px 12px;border-radius:5px;font-weight:bold;"
+            if ctrl_up
+            else ""
+        )
+        has_faults = bool(self._active_faults)
+        self.reset_btn.setEnabled(ctrl_up and has_faults)
+        self.reset_btn.setStyleSheet(
+            "background-color:#d97706;color:white;border:none;padding:6px 10px;border-radius:5px;font-weight:bold;"
+            if (ctrl_up and has_faults)
+            else ""
+        )
+        self.inject_sel_btn.setEnabled(ctrl_up)
 
     def _toggle_theme(self) -> None:
         self._dark = not self._dark
         self._apply_theme()
 
     def _on_speed_change(self, txt: str) -> None:
-        spd = float(txt.replace("x", ""))
-        self.canvas.set_playback(self._playing, spd)
+        self.canvas.set_playback(self._playing, float(txt.replace("x", "")))
 
     def _toggle_play(self) -> None:
         self._playing = not self._playing
@@ -867,28 +970,39 @@ class ControllerMainWindow(QMainWindow):
     def _select_by_osi(self, layer_num: int) -> None:
         for fault in FAULTS:
             if fault["osi_num"] == layer_num:
-                self._select_fault(fault["code"])
+                self._expanded_code = fault["code"]
+                self._selected_code = fault["code"]
+                self._rebuild_fault_list()
+                self._update_inspector()
                 return
 
     def _update_active_tabs(self) -> None:
         acc = "#38bdf8" if self._dark else "#1d4ed8"
         fg = "#0f172a" if self._dark else "#ffffff"
         for cat, b in self._cat_buttons.items():
-            if cat == self._category:
-                b.setStyleSheet(f"background-color:{acc};color:{fg};border:none;border-radius:5px;padding:4px;font-weight:bold;")
-            else:
-                b.setStyleSheet("")
+            b.setStyleSheet(f"background-color:{acc};color:{fg};border:none;border-radius:5px;padding:4px;font-weight:bold;" if cat == self._category else "")
         mode = self.canvas._view_mode
         self.net_view_btn.setStyleSheet(f"background-color:{acc};color:{fg};border:none;" if mode == "NETWORK" else "")
         self.seq_view_btn.setStyleSheet(f"background-color:{acc};color:{fg};border:none;" if mode == "SEQUENCE" else "")
 
+    def _toggle_accordion(self, code: str) -> None:
+        """Universal accordion logic: click to open, click again to close."""
+        self._selected_code = code
+        self._expanded_code = None if self._expanded_code == code else code
+        self._rebuild_fault_list()
+        self._update_inspector()
+
     def _rebuild_fault_list(self) -> None:
         while self.fault_list_layout.count():
             item = self.fault_list_layout.takeAt(0)
-            if item.widget():
-                item.widget().deleteLater()
+            w = item.widget()
+            if w is not None:
+                w.hide()
+                w.setParent(None)
+                w.deleteLater()
 
         query = self.search_box.text().strip().lower()
+        wf_step = self.canvas._workflow_step
         for fault in FAULTS:
             if self._category != "ALL" and fault["cat"] != self._category:
                 continue
@@ -896,44 +1010,48 @@ class ControllerMainWindow(QMainWindow):
                 continue
 
             code = fault["code"]
-            is_selected = code == self._selected_code
+            is_expanded = code == self._expanded_code
             is_active = code in self._active_faults
 
             card = QFrame()
-            border = "#dc2626" if is_active else ("#1d4ed8" if is_selected else "#94a3b8")
+            card.setObjectName("FaultCard")
+            border = "#dc2626" if is_active else ("#1d4ed8" if is_expanded else "#94a3b8")
             bg = ("#450a0a" if self._dark else "#fee2e2") if is_active else (
-                ("#172554" if self._dark else "#eff6ff") if is_selected else "transparent"
+                ("#172554" if self._dark else "#eff6ff") if is_expanded else "transparent"
             )
-            card.setStyleSheet(f"QFrame {{ border: 1px dashed {border}; border-radius: 6px; background-color: {bg}; padding: 3px; }}")
+            card.setStyleSheet(f"QFrame#FaultCard {{ border: 1px dashed {border}; border-radius: 6px; background-color: {bg}; padding: 3px; }}")
             cl = QVBoxLayout(card)
             cl.setContentsMargins(5, 4, 5, 4)
             cl.setSpacing(2)
 
-            row_btn = QPushButton(f"{'● ' if is_active else '○ '}{fault['name']} ({fault['osi']})")
+            chevron = "▾" if is_expanded else "▸"
+            dot = "●" if is_active else "○"
+            row_btn = QPushButton(f"{chevron} {dot} {fault['name']} ({fault['osi']})")
             row_btn.setStyleSheet("text-align:left;border:none;background:transparent;font-weight:bold;padding:2px;")
-            row_btn.clicked.connect(lambda _c=False, fc=code: self._select_fault(fc))
+            row_btn.clicked.connect(lambda _c=False, fc=code: self._toggle_accordion(fc))
             cl.addWidget(row_btn)
 
-            if is_selected:
-                for step in fault["steps"]:
-                    sl = QLabel(step)
+            if is_expanded:
+                for idx, step in enumerate(fault["steps"]):
+                    is_live_step = self.canvas._ctrl_up and is_active and (idx == wf_step % len(fault["steps"]))
+                    prefix = "▶ " if is_live_step else "   "
+                    sl = QLabel(f"{prefix}{step}")
                     sl.setWordWrap(True)
-                    sl.setFont(QFont("Noto Sans", 7))
+                    sl.setFont(QFont("Noto Sans", 7, QFont.Weight.Bold if is_live_step else QFont.Weight.Normal))
+                    if is_live_step:
+                        sl.setStyleSheet("color:#dc2626;" if not self._dark else "color:#fca5a5;")
                     cl.addWidget(sl)
+
                 act_btn = QPushButton("✓ Heal Fault" if is_active else "⚡ Inject Fault")
                 act_btn.setEnabled(self.canvas._ctrl_up)
-                act_btn.setStyleSheet(
-                    f"background-color:{'#059669' if is_active else '#dc2626'};color:white;border:none;padding:4px;border-radius:4px;"
-                )
+                if self.canvas._ctrl_up:
+                    act_btn.setStyleSheet(
+                        f"background-color:{'#059669' if is_active else '#dc2626'};color:white;border:none;padding:4px;border-radius:4px;"
+                    )
                 act_btn.clicked.connect(lambda _c=False, fc=code: self._on_toggle_fault(fc))
                 cl.addWidget(act_btn)
 
             self.fault_list_layout.addWidget(card)
-
-    def _select_fault(self, code: str) -> None:
-        self._selected_code = code
-        self._rebuild_fault_list()
-        self._update_inspector()
 
     def _update_osi_bar(self) -> None:
         target_code = next(iter(self._active_faults), self._selected_code)
@@ -959,15 +1077,27 @@ class ControllerMainWindow(QMainWindow):
         self.ov_rule_lbl.setText(f"Rule: {fault['rule']}")
         self.inject_sel_btn.setEnabled(self.canvas._ctrl_up)
         self.inject_sel_btn.setText(f"{'✓ HEAL' if is_active else '⚡ INJECT'} {fault['code']}")
-        self.inject_sel_btn.setStyleSheet(
-            f"background-color:{'#059669' if is_active else '#dc2626'};color:white;border:none;padding:7px;border-radius:6px;font-weight:bold;"
-        )
+        if self.canvas._ctrl_up:
+            self.inject_sel_btn.setStyleSheet(
+                f"background-color:{'#059669' if is_active else '#dc2626'};color:white;border:none;padding:7px;border-radius:6px;font-weight:bold;"
+            )
+        else:
+            self.inject_sel_btn.setStyleSheet("")
         self._update_osi_bar()
+
+    def _on_anim_tick(self) -> None:
+        step = self.canvas.tick()
+        if step != self._last_wf_step:
+            self._last_wf_step = step
+            if self.canvas._ctrl_up and self._active_faults and self._expanded_code in self._active_faults:
+                self._rebuild_fault_list()
 
     def _append_log(self, text: str) -> None:
         self.log_view.append(text)
 
     def _push_packet_row(self, src: str, dst: str, proto: str, info: str) -> None:
+        if not self._playing:
+            return
         self._packet_seq += 1
         t = datetime.now().strftime("%H:%M:%S")
         self._packet_rows.appendleft((str(self._packet_seq), t, src, dst, proto, info))
@@ -979,11 +1109,30 @@ class ControllerMainWindow(QMainWindow):
     def _run_async(self, fn) -> None:
         threading.Thread(target=fn, daemon=True).start()
 
+    def _elevated_command(self) -> list[str] | None:
+        """Prefer cached sudo or native KDE kdialog -> sudo -S, fallback to pkexec."""
+        if subprocess.run(["sudo", "-n", "true"], capture_output=True, check=False).returncode == 0:
+            return ["sudo", "-n", "bash", str(self._root / "scripts" / "start_controller_root.sh")]
+        if shutil.which("kdialog"):
+            pw = subprocess.run(
+                ["kdialog", "--title", "System 2 Authentication", "--password", "Enter sudo password to configure router & start port 9100:"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if pw.returncode != 0 or not pw.stdout.strip():
+                return None
+            self._pending_sudo_pw = pw.stdout.strip() + "\n"
+            return ["sudo", "-S", "-p", "", "bash", str(self._root / "scripts" / "start_controller_root.sh")]
+        self._pending_sudo_pw = ""
+        return ["pkexec", "bash", str(self._root / "scripts" / "start_controller_root.sh")]
+
     def _on_start_clicked(self) -> None:
         self.start_btn.setEnabled(False)
-        self.log_signal.emit(f"[START] Setting static IP {self._ctrl_ip} and starting Error Controller...")
+        self.log_signal.emit(f"[START] Configuring static IP {self._ctrl_ip} and starting Error Controller...")
 
         def worker() -> None:
+            self._pending_sudo_pw = ""
             try:
                 ip_proc = subprocess.run(
                     ["bash", str(self._root / "scripts" / "set_static_ip.sh")],
@@ -1004,14 +1153,26 @@ class ControllerMainWindow(QMainWindow):
                 except Exception:
                     pass
 
-                self.log_signal.emit("[AUTH] Requesting administrator permission (KDE password prompt)...")
+                cmd = self._elevated_command()
+                if cmd is None:
+                    self.log_signal.emit("[CANCELLED] Password entry cancelled.")
+                    return
+
+                self.log_signal.emit("[LAUNCH] Starting router setup & FastAPI server (:9100 / :8080)...")
                 self._server_proc = subprocess.Popen(
-                    ["pkexec", "bash", str(self._root / "scripts" / "start_controller_root.sh")],
+                    cmd,
                     cwd=str(self._root),
+                    stdin=subprocess.PIPE if self._pending_sudo_pw else None,
                     stdout=subprocess.PIPE,
                     stderr=subprocess.STDOUT,
                     text=True,
                 )
+                if self._pending_sudo_pw and self._server_proc.stdin is not None:
+                    self._server_proc.stdin.write(self._pending_sudo_pw)
+                    self._server_proc.stdin.flush()
+                    self._server_proc.stdin.close()
+                self._pending_sudo_pw = ""
+
                 assert self._server_proc.stdout is not None
                 for line in self._server_proc.stdout:
                     clean = line.rstrip()
@@ -1020,7 +1181,9 @@ class ControllerMainWindow(QMainWindow):
             except Exception as exc:
                 self.log_signal.emit(f"[ERROR] Failed to start controller: {exc}")
             finally:
-                self.start_btn.setEnabled(True)
+                self._pending_sudo_pw = ""
+                if not self.canvas._ctrl_up:
+                    self.start_btn.setEnabled(True)
 
         self._run_async(worker)
 
@@ -1032,7 +1195,7 @@ class ControllerMainWindow(QMainWindow):
                 self._api.shutdown()
                 self.log_signal.emit("[OK] Server shut down cleanly and faults cleared.")
             except Exception as exc:
-                self.log_signal.emit(f"[INFO] Local shutdown call skipped/ended: {exc}")
+                self.log_signal.emit(f"[INFO] Shutdown note: {exc}")
 
             dhcp_proc = subprocess.run(
                 ["bash", str(self._root / "scripts" / "restore_dhcp.sh")],
@@ -1050,7 +1213,6 @@ class ControllerMainWindow(QMainWindow):
 
     def _on_reset_faults(self) -> None:
         if not self.canvas._ctrl_up:
-            self.log_signal.emit("[INFO] Controller not running; click ▶ START first.")
             return
 
         def worker() -> None:
@@ -1064,7 +1226,6 @@ class ControllerMainWindow(QMainWindow):
 
     def _on_toggle_fault(self, code: str) -> None:
         if not self.canvas._ctrl_up:
-            self.log_signal.emit(f"[INFO] Click ▶ START first before injecting {code}.")
             return
         is_active = code in self._active_faults
         action = "HEAL" if is_active else "INJECT"
@@ -1115,10 +1276,13 @@ class ControllerMainWindow(QMainWindow):
         self._active_faults = active
 
         self.canvas.update_state(brain_up, ctrl_up, edge is not None, active, self._selected_code)
+        self._update_button_states(ctrl_up)
 
         if active != prev_faults or ctrl_up != prev_ctrl:
             for added in sorted(active - prev_faults):
                 self._push_packet_row(self._ctrl_ip, self._edge_ip, "FAULT", f"Injected {added}")
+                self._expanded_code = added
+                self._selected_code = added
             for cleared in sorted(prev_faults - active):
                 self._push_packet_row(self._ctrl_ip, self._edge_ip, "HEAL", f"Cleared {cleared}")
             self._rebuild_fault_list()
