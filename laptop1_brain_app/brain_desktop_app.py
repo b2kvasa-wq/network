@@ -86,6 +86,10 @@ class BrainDesktopApp:
         self._mgr = BrainProcessManager(PROJECT_ROOT)
         self._opened_browser = False
         self._phase = 0.0
+        self._zoom = 1.0
+        self._pan_x = 0.0
+        self._pan_y = 0.0
+        self._drag_last = None
         self._ctrl_up = False
         self._edge_up = False
         self._healthy = True
@@ -134,9 +138,21 @@ class BrainDesktopApp:
         self.status_banner.pack(fill=tk.X, padx=12, pady=4)
 
         self.canvas = tk.Canvas(
-            self.root, height=200, bg="#f8fafc", highlightbackground="#cbd5e1", highlightthickness=1
+            self.root, height=210, bg="#f8fafc", highlightbackground="#cbd5e1", highlightthickness=1, cursor="fleur"
         )
         self.canvas.pack(fill=tk.X, padx=12, pady=4)
+        self.canvas.bind("<MouseWheel>", lambda e: self._zoom_by(1.12 if e.delta > 0 else 1 / 1.12))
+        self.canvas.bind("<ButtonPress-1>", self._drag_start)
+        self.canvas.bind("<B1-Motion>", self._drag_move)
+
+        z_bar = tk.Frame(self.root, bg="#eef2f7")
+        z_bar.pack(fill=tk.X, padx=12)
+        tk.Label(z_bar, text="Canvas: Scroll to Zoom • Drag to Pan", font=("Segoe UI", 8), fg="#475569", bg="#eef2f7").pack(side=tk.LEFT)
+        tk.Button(z_bar, text="Fit", font=("Segoe UI", 8, "bold"), command=self._reset_view).pack(side=tk.RIGHT, padx=2)
+        tk.Button(z_bar, text="+", font=("Segoe UI", 8, "bold"), command=lambda: self._zoom_by(1.15)).pack(side=tk.RIGHT, padx=2)
+        self.zoom_lbl = tk.Label(z_bar, text="100%", font=("Consolas", 8, "bold"), bg="#eef2f7", fg="#0f172a")
+        self.zoom_lbl.pack(side=tk.RIGHT, padx=4)
+        tk.Button(z_bar, text="−", font=("Segoe UI", 8, "bold"), command=lambda: self._zoom_by(1 / 1.15)).pack(side=tk.RIGHT, padx=2)
 
         self.metrics_lbl = tk.Label(
             self.root,
@@ -156,15 +172,42 @@ class BrainDesktopApp:
         )
         self.log_box.pack(fill=tk.BOTH, expand=True, padx=12, pady=(2, 12))
 
+    def _zoom_by(self, factor: float) -> None:
+        self._zoom = max(0.45, min(2.5, self._zoom * factor))
+        self.zoom_lbl.config(text=f"{int(round(self._zoom * 100))}%")
+
+    def _reset_view(self) -> None:
+        self._zoom = 1.0
+        self._pan_x = 0.0
+        self._pan_y = 0.0
+        self.zoom_lbl.config(text="100%")
+
+    def _drag_start(self, event) -> None:
+        self._drag_last = (event.x, event.y)
+
+    def _drag_move(self, event) -> None:
+        if self._drag_last is not None:
+            self._pan_x += event.x - self._drag_last[0]
+            self._pan_y += event.y - self._drag_last[1]
+            self._drag_last = (event.x, event.y)
+
     def _animate(self) -> None:
         c = self.canvas
         c.delete("all")
         w = max(700, c.winfo_width())
-        y = 95
+        h = max(200, c.winfo_height())
+        y = h * 0.5
         x1, x2, x3 = w * 0.18, w * 0.50, w * 0.82
 
-        for gx in range(18, w, 24):
-            for gy in range(18, 195, 24):
+        def tr(px: float, py: float) -> tuple[float, float]:
+            return (w * 0.5 + self._pan_x + (px - w * 0.5) * self._zoom,
+                    h * 0.5 + self._pan_y + (py - h * 0.5) * self._zoom)
+
+        step = max(10, int(22 * self._zoom))
+        ox = int(w * 0.5 + self._pan_x) % step
+        oy = int(h * 0.5 + self._pan_y) % step
+        for gx in range(ox, w, step):
+            for gy in range(oy, h, step):
                 c.create_oval(gx - 1, gy - 1, gx + 1, gy + 1, fill="#cbd5e1", outline="")
 
         running = self._mgr.is_running
@@ -176,14 +219,16 @@ class BrainDesktopApp:
         else:
             self._dash_offset = 0
 
-        c.create_line(x1 + 58, y, x2 - 58, y, fill=l12, width=2.5, dash=(6, 5), dashoffset=self._dash_offset)
-        c.create_line(x2 + 58, y, x3 - 58, y, fill=l23, width=2.5, dash=(6, 5), dashoffset=self._dash_offset)
+        p1a, p1b = tr(x1 + 58, y), tr(x2 - 58, y)
+        p2a, p2b = tr(x2 + 58, y), tr(x3 - 58, y)
+        c.create_line(*p1a, *p1b, fill=l12, width=2.5, dash=(6, 5), dashoffset=self._dash_offset)
+        c.create_line(*p2a, *p2b, fill=l23, width=2.5, dash=(6, 5), dashoffset=self._dash_offset)
 
         if running:
-            px1 = (x1 + 58) + self._phase * ((x2 - 58) - (x1 + 58))
-            c.create_oval(px1 - 4.5, y - 4.5, px1 + 4.5, y + 4.5, fill="#1d4ed8", outline="")
-            px2 = (x2 + 58) + self._phase * ((x3 - 58) - (x2 + 58))
-            c.create_oval(px2 - 4.5, y - 4.5, px2 + 4.5, y + 4.5, fill=l23, outline="")
+            px1, py1 = tr((x1 + 58) + self._phase * ((x2 - 58) - (x1 + 58)), y)
+            c.create_oval(px1 - 4.5, py1 - 4.5, px1 + 4.5, py1 + 4.5, fill="#1d4ed8", outline="")
+            px2, py2 = tr((x2 + 58) + self._phase * ((x3 - 58) - (x2 + 58)), y)
+            c.create_oval(px2 - 4.5, py2 - 4.5, px2 + 4.5, py2 + 4.5, fill=l23, outline="")
 
         nodes = [
             (x1, "Laptop 1: Brain NOC", "192.168.1.10 • ACTIVE", "#1d4ed8"),
@@ -191,9 +236,13 @@ class BrainDesktopApp:
             (x3, "Laptop 3: Edge Tower", f"192.168.1.30 • {'OK' if self._edge_up else 'WAIT'}", "#059669" if self._edge_up else "#64748b"),
         ]
         for nx, title, ip, col in nodes:
-            c.create_rectangle(nx - 68, y - 30, nx + 68, y + 30, fill="#ffffff", outline=col, width=1.8, dash=(5, 4))
-            c.create_text(nx, y - 8, text=title, fill="#0f172a", font=("Segoe UI", 8, "bold"))
-            c.create_text(nx, y + 11, text=ip, fill="#475569", font=("Consolas", 8))
+            rx0, ry0 = tr(nx - 68, y - 30)
+            rx1, ry1 = tr(nx + 68, y + 30)
+            tx1, ty1 = tr(nx, y - 8)
+            tx2, ty2 = tr(nx, y + 11)
+            c.create_rectangle(rx0, ry0, rx1, ry1, fill="#ffffff", outline=col, width=1.8, dash=(5, 4))
+            c.create_text(tx1, ty1, text=title, fill="#0f172a", font=("Segoe UI", max(7, int(8 * self._zoom)), "bold"))
+            c.create_text(tx2, ty2, text=ip, fill="#475569", font=("Consolas", max(6, int(8 * self._zoom))))
 
         self.root.after(45, self._animate)
 

@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from PyQt6.QtCore import QPointF, QRectF, Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QBrush, QCloseEvent, QColor, QFont, QPainter, QPen, QPolygonF
+from PyQt6.QtGui import QBrush, QCloseEvent, QColor, QFont, QMouseEvent, QPainter, QPen, QPolygonF, QWheelEvent
 from PyQt6.QtWidgets import (
     QApplication,
     QComboBox,
@@ -253,12 +253,17 @@ class ControllerApiClient:
 
 
 class TopologyCanvas(QWidget):
-    """Protocol-Explorer isometric & sequence canvas showing live workflow."""
+    """Figma-style infinite pan/zoom Protocol-Explorer canvas for the 3 laptops."""
+
+    zoom_changed = pyqtSignal(int)
 
     def __init__(self) -> None:
         super().__init__()
         self.setMinimumHeight(260)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        self.setMouseTracking(True)
+        self.setCursor(Qt.CursorShape.OpenHandCursor)
+
         self._phase = 0.0
         self._dash_offset = 0.0
         self._workflow_step = 0
@@ -266,6 +271,12 @@ class TopologyCanvas(QWidget):
         self._speed = 1.0
         self._view_mode = "NETWORK"
         self._dark = False
+
+        # Figma-style viewport transform (pan & zoom)
+        self._zoom = 1.0
+        self._pan = QPointF(0.0, 0.0)
+        self._drag_last: QPointF | None = None
+
         self._brain_ip = "192.168.1.10"
         self._ctrl_ip = "192.168.1.20"
         self._edge_ip = "192.168.1.30"
@@ -291,6 +302,54 @@ class TopologyCanvas(QWidget):
         if speed is not None:
             self._speed = speed
         self.update()
+
+    def zoom_by(self, factor: float, anchor: QPointF | None = None) -> None:
+        new_zoom = max(0.4, min(2.8, self._zoom * factor))
+        if abs(new_zoom - self._zoom) < 1e-4:
+            return
+        pt = anchor if anchor is not None else QPointF(self.width() * 0.5, self.height() * 0.5)
+        world_x = (pt.x() - self.width() * 0.5 - self._pan.x()) / self._zoom
+        world_y = (pt.y() - self.height() * 0.5 - self._pan.y()) / self._zoom
+        self._zoom = new_zoom
+        self._pan = QPointF(
+            pt.x() - self.width() * 0.5 - world_x * self._zoom,
+            pt.y() - self.height() * 0.5 - world_y * self._zoom,
+        )
+        self.zoom_changed.emit(int(round(self._zoom * 100)))
+        self.update()
+
+    def reset_view(self) -> None:
+        self._zoom = 1.0
+        self._pan = QPointF(0.0, 0.0)
+        self.zoom_changed.emit(100)
+        self.update()
+
+    def wheelEvent(self, event: QWheelEvent) -> None:
+        delta = event.angleDelta().y()
+        if delta != 0:
+            factor = 1.12 if delta > 0 else (1.0 / 1.12)
+            self.zoom_by(factor, event.position())
+        event.accept()
+
+    def mousePressEvent(self, event: QMouseEvent) -> None:
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._drag_last = event.position()
+            self.setCursor(Qt.CursorShape.ClosedHandCursor)
+            event.accept()
+
+    def mouseMoveEvent(self, event: QMouseEvent) -> None:
+        if self._drag_last is not None:
+            delta = event.position() - self._drag_last
+            self._pan += delta
+            self._drag_last = event.position()
+            self.update()
+            event.accept()
+
+    def mouseReleaseEvent(self, event: QMouseEvent) -> None:
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._drag_last = None
+            self.setCursor(Qt.CursorShape.OpenHandCursor)
+            event.accept()
 
     def step_once(self) -> None:
         self._advance_animation(0.18, 3.2)
@@ -342,15 +401,56 @@ class TopologyCanvas(QWidget):
 
         p.fillRect(0, 0, w, h, bg)
 
-        p.setPen(QPen(dot_col, 1.4))
-        for gx in range(16, w, 22):
-            for gy in range(16, h, 22):
-                p.drawPoint(gx, gy)
+        # Infinite pan-and-zoom dot grid (Figma virtual space feel)
+        step = max(10.0, 22.0 * self._zoom)
+        ox = (w * 0.5 + self._pan.x()) % step
+        oy = (h * 0.5 + self._pan.y()) % step
+        p.setPen(QPen(dot_col, max(1.0, 1.4 * min(1.4, self._zoom))))
+        gx = ox
+        while gx < w:
+            gy = oy
+            while gy < h:
+                p.drawPoint(QPointF(gx, gy))
+                gy += step
+            gx += step
+
+        # Live workflow status ribbon pinned cleanly at top-left
+        running = self._ctrl_up
+        if not running:
+            wf_txt = "WORKFLOW IDLE — Click ▶ START (Drag to pan • Scroll to zoom)"
+            wf_col = muted_col
+        elif self._active_faults:
+            active_code = sorted(self._active_faults)[0]
+            steps = FAULT_BY_CODE.get(active_code, FAULTS[0])["steps"]
+            wf_txt = f"ACTIVE WORKFLOW [{active_code}]: {steps[self._workflow_step % len(steps)]}"
+            wf_col = QColor("#dc2626")
+        else:
+            healthy_steps = [
+                "1. Brain (:8000) probing Controller & Edge every 2s",
+                "2. Controller (.20) forwarding transit packets (ip_forward=1)",
+                "3. Edge Tower (.30) responding on :8080 & DNS :53",
+                "4. Out-of-Band /health telemetry verified (0% loss)",
+                "5. All 3 laptops synchronized — ready for fault injection",
+            ]
+            wf_txt = f"LIVE WORKFLOW [HEALTHY]: {healthy_steps[self._workflow_step % len(healthy_steps)]}"
+            wf_col = QColor("#059669")
+
+        p.setPen(wf_col)
+        p.setFont(QFont("monospace", 8, QFont.Weight.Bold))
+        p.drawText(QRectF(12, 6, w - 24, 18), Qt.AlignmentFlag.AlignLeft, wf_txt)
+
+        # Apply Figma world transform centered in canvas
+        p.save()
+        p.translate(w * 0.5 + self._pan.x(), h * 0.5 + self._pan.y())
+        p.scale(self._zoom, self._zoom)
+        p.translate(-w * 0.5, -h * 0.5)
 
         if self._view_mode == "SEQUENCE":
             self._paint_sequence(p, w, h, line_col, text_col, muted_col, card_bg)
         else:
             self._paint_network(p, w, h, line_col, text_col, muted_col, card_bg)
+
+        p.restore()
 
     def _draw_dashed_box(
         self,
@@ -446,78 +546,52 @@ class TopologyCanvas(QWidget):
         p.drawEllipse(QPointF(cx + 24, cy - 22), 4, 4)
 
     def _paint_network(self, p: QPainter, w: int, h: int, line_col: QColor, text_col: QColor, muted_col: QColor, card_bg: QColor) -> None:
-        # Clean non-overlapping 5-node positions
-        c1 = QPointF(w * 0.15, h * 0.65)     # Laptop 1 Brain
-        c2 = QPointF(w * 0.45, h * 0.56)     # Laptop 2 Controller Router
-        c3 = QPointF(w * 0.80, h * 0.65)     # Laptop 3 Edge Tower
-        c_dns = QPointF(w * 0.62, h * 0.22)  # DNS :53 / DHCP :67
-        c_svc = QPointF(w * 0.86, h * 0.22)  # Telecom :8080 / telecom0
+        # Show ONLY the 3 real existing laptops in the network
+        c1 = QPointF(w * 0.16, h * 0.54)     # Laptop 1: Brain NOC
+        c2 = QPointF(w * 0.49, h * 0.44)     # Laptop 2: Error Controller (Transit Router)
+        c3 = QPointF(w * 0.82, h * 0.54)     # Laptop 3: Edge Target (Tower #402)
 
         running = self._ctrl_up
         blocked = bool(self._active_faults & {"LINK-DOWN-001", "BGP-ROUTE-FLAP-007"})
         pkt_drop = "PKT-DROP-002" in self._active_faults
         mtu_err = "CFG-MTU-MISMATCH-010" in self._active_faults
-        degraded = bool(self._active_faults & {"PKT-DROP-002", "LAT-HIGH-003", "CONG-Q-004", "CFG-MTU-MISMATCH-010"})
-        dns_err = bool(self._active_faults & {"DNS-TIMEOUT-005", "DHCP-EXHAUST-006"})
-        svc_err = "IF-ADMIN-DOWN-009" in self._active_faults
+        degraded = bool(self._active_faults & {"PKT-DROP-002", "LAT-HIGH-003", "CONG-Q-004", "CFG-MTU-MISMATCH-010", "DNS-TIMEOUT-005", "DHCP-EXHAUST-006", "IF-ADMIN-DOWN-009"})
 
         idle_col = QColor("#94a3b8")
         hop1_col = (QColor("#059669") if self._ctrl_up else idle_col) if running else idle_col
         hop2_col = (QColor("#dc2626") if blocked else (QColor("#d97706") if degraded else QColor("#059669"))) if running else idle_col
-        dns_col = (QColor("#dc2626") if dns_err else QColor("#0284c7")) if running else idle_col
-        svc_col = (QColor("#dc2626") if svc_err else QColor("#059669")) if running else idle_col
-
-        # Live workflow status ribbon at top-left of canvas
-        if not running:
-            wf_txt = "WORKFLOW IDLE — Click ▶ START to begin 3-laptop network flow"
-            wf_col = muted_col
-        elif self._active_faults:
-            active_code = sorted(self._active_faults)[0]
-            steps = FAULT_BY_CODE.get(active_code, FAULTS[0])["steps"]
-            wf_txt = f"ACTIVE WORKFLOW [{active_code}]: {steps[self._workflow_step % len(steps)]}"
-            wf_col = QColor("#dc2626")
-        else:
-            healthy_steps = [
-                "1. Brain (:8000) probing Controller & Edge every 2s",
-                "2. Controller (.20) forwarding transit packets (ip_forward=1)",
-                "3. Edge Tower (.30) responding on :8080 & DNS :53",
-                "4. Out-of-Band /health telemetry verified (0% loss)",
-                "5. All 3 laptops synchronized — ready for fault injection",
-            ]
-            wf_txt = f"LIVE WORKFLOW [HEALTHY]: {healthy_steps[self._workflow_step % len(healthy_steps)]}"
-            wf_col = QColor("#059669")
-
-        p.setPen(wf_col)
-        p.setFont(QFont("monospace", 8, QFont.Weight.Bold))
-        p.drawText(QRectF(12, 6, w - 24, 18), Qt.AlignmentFlag.AlignLeft, wf_txt)
 
         # Marching dashed links connecting cleanly to dashed box perimeters
-        self._draw_marching_link(p, QPointF(c1.x() + 72, c1.y() - 6), QPointF(c2.x() - 82, c2.y() + 6), hop1_col, running, QColor("#1d4ed8"), bidirectional=not blocked)
-        self._draw_marching_link(p, QPointF(c2.x() + 82, c2.y() + 6), QPointF(c3.x() - 80, c3.y() - 6), hop2_col, running and not blocked, QColor("#d97706") if degraded else QColor("#059669"), bidirectional=(not degraded and not blocked), drop_mid=(pkt_drop or mtu_err))
-        self._draw_marching_link(p, QPointF(c2.x() + 20, c2.y() - 42), QPointF(c_dns.x() - 68, c_dns.y() + 18), dns_col, running and not dns_err, QColor("#0284c7"))
-        self._draw_marching_link(p, QPointF(c2.x() + 82, c2.y() - 16), QPointF(c_svc.x() - 24, c_svc.y() + 48), svc_col, running and not svc_err, QColor("#059669"))
+        self._draw_marching_link(p, QPointF(c1.x() + 74, c1.y() - 4), QPointF(c2.x() - 88, c2.y() + 4), hop1_col, running, QColor("#1d4ed8"), bidirectional=not blocked)
+        self._draw_marching_link(p, QPointF(c2.x() + 88, c2.y() + 4), QPointF(c3.x() - 88, c3.y() - 4), hop2_col, running and not blocked, QColor("#d97706") if degraded else QColor("#059669"), bidirectional=(not degraded and not blocked), drop_mid=(pkt_drop or mtu_err))
+
+        # Out-of-Band Control :9100 arc between Brain & Controller
+        oob_col = QColor("#0284c7") if running else idle_col
+        oob_pen = QPen(oob_col, 1.5, Qt.PenStyle.CustomDashLine)
+        oob_pen.setDashPattern([4, 4])
+        if running:
+            oob_pen.setDashOffset(self._dash_offset)
+        p.setPen(oob_pen)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawArc(QRectF(c1.x(), c2.y() - 84, c2.x() - c1.x(), 74), 0, 180 * 16)
+        p.setFont(QFont("monospace", 7, QFont.Weight.Bold))
+        p.drawText(QRectF(c1.x(), c2.y() - 98, c2.x() - c1.x(), 14), Qt.AlignmentFlag.AlignCenter, "OOB Auto-Solve :9100 (EXEMPT)")
 
         if running and blocked:
-            bx, by = (c2.x() + 82 + c3.x() - 80) * 0.5, (c2.y() + c3.y()) * 0.5
+            bx, by = (c2.x() + 88 + c3.x() - 88) * 0.5, (c2.y() + c3.y()) * 0.5
             p.setPen(QPen(QColor("#dc2626"), 3))
             p.drawLine(QPointF(bx - 8, by - 12), QPointF(bx + 8, by + 12))
             p.drawLine(QPointF(bx + 8, by - 12), QPointF(bx - 8, by + 12))
 
-        # Dashed "- - - - -" containers with Original Name + Error Name
+        # Dashed "- - - - -" containers for ONLY the 3 laptops (Original Name + Error Name)
         active_str = ", ".join(sorted(self._active_faults)) if self._active_faults else ""
-        self._draw_dashed_box(p, QRectF(c1.x() - 72, c1.y() - 44, 144, 94), hop1_col, f"Brain ({self._brain_ip})", "CONNECTED" if self._brain_up else ("READY" if running else "STANDBY"), False, text_col, muted_col)
-        self._draw_dashed_box(p, QRectF(c2.x() - 82, c2.y() - 42, 164, 92), QColor("#dc2626") if active_str else hop1_col, f"Controller ({self._ctrl_ip})", f"ERR: {active_str}" if active_str else ("RUNNING" if running else "STOPPED"), bool(active_str), text_col, muted_col)
-        self._draw_dashed_box(p, QRectF(c3.x() - 80, c3.y() - 44, 160, 94), hop2_col, f"Edge Tower ({self._edge_ip})", f"CASCADE: {active_str}" if active_str else ("CONNECTED" if self._edge_up else "STANDBY"), bool(active_str), text_col, muted_col)
+        self._draw_dashed_box(p, QRectF(c1.x() - 74, c1.y() - 46, 148, 98), hop1_col, f"Brain ({self._brain_ip})", "CONNECTED" if self._brain_up else ("READY" if running else "STANDBY"), False, text_col, muted_col)
+        self._draw_dashed_box(p, QRectF(c2.x() - 88, c2.y() - 46, 176, 98), QColor("#dc2626") if active_str else hop1_col, f"Controller ({self._ctrl_ip})", f"ERR: {active_str}" if active_str else ("RUNNING" if running else "STOPPED"), bool(active_str), text_col, muted_col)
+        self._draw_dashed_box(p, QRectF(c3.x() - 88, c3.y() - 46, 176, 98), hop2_col, f"Edge Tower ({self._edge_ip})", f"CASCADE: {active_str}" if active_str else ("CONNECTED" if self._edge_up else "STANDBY"), bool(active_str), text_col, muted_col)
 
-        self._draw_dashed_box(p, QRectF(c_dns.x() - 68, c_dns.y() - 28, 136, 76), dns_col, "DNS :53 / DHCP :67", "ERR: BLOCKED" if dns_err else ("ACTIVE" if running else "IDLE"), dns_err, text_col, muted_col)
-        self._draw_dashed_box(p, QRectF(c_svc.x() - 72, c_svc.y() - 28, 144, 76), svc_col, "Telecom :8080", "ERR: DOWN" if svc_err else ("telecom0 UP" if running else "IDLE"), svc_err, text_col, muted_col)
-
-        # Draw isometric icons cleanly centered in upper half of each box
         self._draw_iso_laptop(p, c1.x(), c1.y() - 10, line_col, card_bg, self._brain_up)
         self._draw_iso_router(p, c2.x(), c2.y() - 12, QColor("#dc2626") if active_str else line_col, card_bg)
         self._draw_iso_server(p, c3.x(), c3.y() - 10, line_col, card_bg, self._edge_up)
-        self._draw_iso_server(p, c_dns.x(), c_dns.y() - 6, dns_col, card_bg, running and not dns_err)
-        self._draw_iso_server(p, c_svc.x(), c_svc.y() - 6, svc_col, card_bg, running and not svc_err)
 
     def _paint_sequence(self, p: QPainter, w: int, h: int, line_col: QColor, text_col: QColor, muted_col: QColor, card_bg: QColor) -> None:
         lanes = [
@@ -725,6 +799,20 @@ class ControllerMainWindow(QMainWindow):
         self.seq_view_btn.clicked.connect(lambda: self._switch_view("SEQUENCE"))
         c_top.addWidget(self.net_view_btn)
         c_top.addWidget(self.seq_view_btn)
+
+        c_top.addSpacing(8)
+        zoom_out_btn = QPushButton("−")
+        zoom_out_btn.setFixedWidth(28)
+        self.zoom_lbl = QPushButton("100%")
+        self.zoom_lbl.setFixedWidth(54)
+        zoom_in_btn = QPushButton("+")
+        zoom_in_btn.setFixedWidth(28)
+        fit_btn = QPushButton("Fit")
+        c_top.addWidget(zoom_out_btn)
+        c_top.addWidget(self.zoom_lbl)
+        c_top.addWidget(zoom_in_btn)
+        c_top.addWidget(fit_btn)
+
         c_top.addStretch()
         self.status_pill = QLabel("STATUS: STOPPED")
         self.status_pill.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
@@ -735,6 +823,11 @@ class ControllerMainWindow(QMainWindow):
 
         self.canvas = TopologyCanvas()
         self.canvas.set_ips(self._brain_ip, self._ctrl_ip, self._edge_ip)
+        zoom_out_btn.clicked.connect(lambda: self.canvas.zoom_by(1.0 / 1.15))
+        zoom_in_btn.clicked.connect(lambda: self.canvas.zoom_by(1.15))
+        self.zoom_lbl.clicked.connect(self.canvas.reset_view)
+        fit_btn.clicked.connect(self.canvas.reset_view)
+        self.canvas.zoom_changed.connect(lambda pct: self.zoom_lbl.setText(f"{pct}%"))
         c_layout.addWidget(self.canvas)
         center_split.addWidget(center_panel)
 

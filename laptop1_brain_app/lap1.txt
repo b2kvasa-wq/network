@@ -1838,14 +1838,18 @@ app = create_brain_app()
     <div class="center-col">
       <div class="panel">
         <div class="panel-title">
-          <div style="display:flex;gap:5px;">
+          <div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap;">
             <button id="btnNet" class="tab active" style="padding:4px 12px;" onclick="setCanvasMode('NETWORK')">NETWORK</button>
             <button id="btnSeq" class="tab" style="padding:4px 12px;" onclick="setCanvasMode('SEQUENCE')">SEQUENCE</button>
+            <button class="btn" style="padding:3px 8px;" onclick="zoomBy(1/1.15)">−</button>
+            <button id="zoomLbl" class="btn" style="padding:3px 8px;" onclick="resetZoom()">100%</button>
+            <button class="btn" style="padding:3px 8px;" onclick="zoomBy(1.15)">+</button>
+            <button class="btn" style="padding:3px 8px;" onclick="resetZoom()">Fit</button>
           </div>
           <span style="font-size:0.74rem;color:var(--muted);" id="lastUpdated">Polling every 2s...</span>
         </div>
 
-        <div class="canvas-wrap">
+        <div id="canvasWrap" class="canvas-wrap" style="cursor:grab;">
           <svg id="netSvg" viewBox="0 0 860 250" width="100%" height="100%">
             <defs>
               <pattern id="dotGrid" width="20" height="20" patternUnits="userSpaceOnUse">
@@ -1853,83 +1857,75 @@ app = create_brain_app()
               </pattern>
             </defs>
             <rect width="860" height="250" fill="url(#dotGrid)"/>
+            <g id="netViewport">
+              <!-- Marching Dashed Links -->
+              <line id="link12" class="flow-march" x1="205" y1="142" x2="345" y2="116" stroke="#059669" stroke-width="2.5" stroke-dasharray="6 5"/>
+              <line id="link23" class="flow-march" x1="515" y1="116" x2="650" y2="142" stroke="#059669" stroke-width="2.5" stroke-dasharray="6 5"/>
+              <path class="flow-march" d="M 135 90 Q 280 20 430 62" fill="none" stroke="#0284c7" stroke-width="1.6" stroke-dasharray="4 4"/>
+              <text x="280" y="34" fill="#0284c7" font-size="10" font-family="monospace" font-weight="bold" text-anchor="middle">OOB Auto-Solve (:9100)</text>
 
-            <!-- Marching Dashed Links -->
-            <line id="link12" class="flow-march" x1="175" y1="150" x2="365" y2="122" stroke="#059669" stroke-width="2.5" stroke-dasharray="6 5"/>
-            <line id="link23" class="flow-march" x1="465" y1="122" x2="660" y2="150" stroke="#059669" stroke-width="2.5" stroke-dasharray="6 5"/>
-            <line id="linkDns" class="flow-march" x1="442" y1="102" x2="575" y2="56" stroke="#0284c7" stroke-width="2" stroke-dasharray="5 5"/>
-            <line id="linkSvc" class="flow-march" x1="460" y1="108" x2="725" y2="62" stroke="#059669" stroke-width="2" stroke-dasharray="5 5"/>
-            <path class="flow-march" d="M 140 112 Q 280 28 415 98" fill="none" stroke="#0284c7" stroke-width="1.6" stroke-dasharray="4 4"/>
-            <text x="275" y="46" fill="#0284c7" font-size="10" font-family="monospace" font-weight="bold" text-anchor="middle">OOB Auto-Solve (:9100)</text>
+              <circle id="pkt12" cx="250" cy="134" r="5" fill="#1d4ed8"/>
+              <circle id="pkt23" cx="560" cy="126" r="5" fill="#059669"/>
+              <line id="dropBarrier" x1="582" y1="112" x2="582" y2="146" stroke="#dc2626" stroke-width="4" visibility="hidden"/>
 
-            <circle id="pkt12" cx="240" cy="140" r="5" fill="#1d4ed8"/>
-            <circle id="pkt23" cx="550" cy="136" r="5" fill="#059669"/>
-            <line id="dropBarrier" x1="562" y1="120" x2="562" y2="152" stroke="#dc2626" stroke-width="4" visibility="hidden"/>
+              <!-- Dashed Container Boxes (- - - - -) for ONLY the 3 real laptops -->
+              <rect x="52" y="90" width="154" height="106" rx="8" fill="none" stroke="#1d4ed8" stroke-width="1.5" stroke-dasharray="5 4"/>
+              <text x="129" y="176" fill="var(--text)" font-size="11" font-weight="bold" text-anchor="middle">Laptop 1: Brain NOC</text>
+              <text id="ip1Label" x="129" y="190" fill="var(--muted)" font-size="9.5" font-family="monospace" text-anchor="middle">192.168.1.10 • ACTIVE</text>
 
-            <!-- Dashed Container Boxes (- - - - -) with Original Name + Active Error -->
-            <rect x="44" y="102" width="150" height="106" rx="8" fill="none" stroke="#1d4ed8" stroke-width="1.5" stroke-dasharray="5 4"/>
-            <text x="119" y="188" fill="var(--text)" font-size="11" font-weight="bold" text-anchor="middle">Laptop 1: Brain NOC</text>
-            <text id="ip1Label" x="119" y="202" fill="var(--muted)" font-size="9.5" font-family="monospace" text-anchor="middle">192.168.1.10 • ACTIVE</text>
+              <rect id="box2" x="345" y="64" width="170" height="104" rx="8" fill="none" stroke="#059669" stroke-width="1.5" stroke-dasharray="5 4"/>
+              <text x="430" y="148" fill="var(--text)" font-size="11" font-weight="bold" text-anchor="middle">Laptop 2: CoreRouter-B</text>
+              <text id="ip2Label" x="430" y="162" fill="var(--muted)" font-size="9.5" font-family="monospace" text-anchor="middle">192.168.1.20 • HEALTHY</text>
 
-            <rect id="box2" x="328" y="72" width="174" height="104" rx="8" fill="none" stroke="#059669" stroke-width="1.5" stroke-dasharray="5 4"/>
-            <text x="415" y="156" fill="var(--text)" font-size="11" font-weight="bold" text-anchor="middle">Laptop 2: CoreRouter-B</text>
-            <text id="ip2Label" x="415" y="170" fill="var(--muted)" font-size="9.5" font-family="monospace" text-anchor="middle">192.168.1.20 • HEALTHY</text>
+              <rect id="box3" x="650" y="90" width="158" height="106" rx="8" fill="none" stroke="#059669" stroke-width="1.5" stroke-dasharray="5 4"/>
+              <text x="729" y="176" fill="var(--text)" font-size="11" font-weight="bold" text-anchor="middle">Laptop 3: Edge Tower</text>
+              <text id="ip3Label" x="729" y="190" fill="var(--muted)" font-size="9.5" font-family="monospace" text-anchor="middle">192.168.1.30 • HEALTHY</text>
 
-            <rect id="box3" x="642" y="102" width="158" height="106" rx="8" fill="none" stroke="#059669" stroke-width="1.5" stroke-dasharray="5 4"/>
-            <text x="721" y="188" fill="var(--text)" font-size="11" font-weight="bold" text-anchor="middle">Laptop 3: Edge Tower</text>
-            <text id="ip3Label" x="721" y="202" fill="var(--muted)" font-size="9.5" font-family="monospace" text-anchor="middle">192.168.1.30 • HEALTHY</text>
-
-            <!-- Isometric Node Icons -->
-            <g transform="translate(119,144)">
-              <polygon points="-32,6 6,-10 34,4 -4,20" fill="var(--panel)" stroke="#1d4ed8" stroke-width="1.8"/>
-              <polygon points="-28,4 -28,-24 8,-38 8,-10" fill="var(--panel)" stroke="#1d4ed8" stroke-width="1.8"/>
+              <!-- Isometric Icons for the 3 Laptops -->
+              <g transform="translate(129,132)">
+                <polygon points="-32,6 6,-10 34,4 -4,20" fill="var(--panel)" stroke="#1d4ed8" stroke-width="1.8"/>
+                <polygon points="-28,4 -28,-24 8,-38 8,-10" fill="var(--panel)" stroke="#1d4ed8" stroke-width="1.8"/>
+              </g>
+              <g transform="translate(430,104)">
+                <polygon id="node2Top" points="-34,-4 0,-20 34,-4 0,12" fill="var(--panel)" stroke="#059669" stroke-width="2"/>
+                <polygon id="node2Body" points="-34,-4 0,12 34,-4 34,10 0,26 -34,10" fill="var(--panel)" stroke="#059669" stroke-width="2"/>
+              </g>
+              <g transform="translate(729,130)">
+                <polygon points="-22,-22 4,-32 26,-22 0,-12" fill="var(--panel)" stroke="#059669" stroke-width="1.8"/>
+                <polygon points="-22,-22 0,-12 0,18 -22,8" fill="var(--panel)" stroke="#059669" stroke-width="1.8"/>
+                <polygon points="0,-12 26,-22 26,8 0,18" fill="var(--panel)" stroke="#059669" stroke-width="1.8"/>
+              </g>
             </g>
-            <g transform="translate(415,114)">
-              <polygon id="node2Top" points="-34,-4 0,-20 34,-4 0,12" fill="var(--panel)" stroke="#059669" stroke-width="2"/>
-              <polygon id="node2Body" points="-34,-4 0,12 34,-4 34,10 0,26 -34,10" fill="var(--panel)" stroke="#059669" stroke-width="2"/>
-            </g>
-            <g transform="translate(721,142)">
-              <polygon points="-22,-22 4,-32 26,-22 0,-12" fill="var(--panel)" stroke="#059669" stroke-width="1.8"/>
-              <polygon points="-22,-22 0,-12 0,18 -22,8" fill="var(--panel)" stroke="#059669" stroke-width="1.8"/>
-              <polygon points="0,-12 26,-22 26,8 0,18" fill="var(--panel)" stroke="#059669" stroke-width="1.8"/>
-            </g>
-
-            <!-- DNS & Telecom Sub-nodes -->
-            <rect id="boxDns" x="530" y="14" width="128" height="54" rx="6" fill="var(--panel)" stroke="#0284c7" stroke-dasharray="5 4"/>
-            <text x="594" y="36" fill="var(--text)" font-size="10" font-weight="bold" text-anchor="middle">DNS :53 / DHCP :67</text>
-            <text id="lblDns" x="594" y="54" fill="var(--muted)" font-size="9" font-family="monospace" text-anchor="middle">HEALTHY</text>
-
-            <rect id="boxSvc" x="682" y="14" width="142" height="54" rx="6" fill="var(--panel)" stroke="#059669" stroke-dasharray="5 4"/>
-            <text x="753" y="36" fill="var(--text)" font-size="10" font-weight="bold" text-anchor="middle">Telecom :8080</text>
-            <text id="lblSvc" x="753" y="54" fill="var(--muted)" font-size="9" font-family="monospace" text-anchor="middle">telecom0 UP</text>
           </svg>
 
           <!-- SEQUENCE SVG -->
           <svg id="seqSvg" viewBox="0 0 860 250" width="100%" height="100%" style="display:none;">
             <rect width="860" height="250" fill="var(--panel-alt)"/>
-            <rect x="95" y="14" width="145" height="26" rx="5" fill="var(--panel)" stroke="#1d4ed8" stroke-width="1.5"/>
-            <text x="167" y="31" fill="var(--text)" font-size="11" font-weight="bold" text-anchor="middle">Brain (.10)</text>
-            <line x1="167" y1="42" x2="167" y2="236" stroke="var(--border)" stroke-dasharray="5 4"/>
+            <g id="seqViewport">
+              <rect x="95" y="14" width="145" height="26" rx="5" fill="var(--panel)" stroke="#1d4ed8" stroke-width="1.5"/>
+              <text x="167" y="31" fill="var(--text)" font-size="11" font-weight="bold" text-anchor="middle">Brain (.10)</text>
+              <line x1="167" y1="42" x2="167" y2="236" stroke="var(--border)" stroke-dasharray="5 4"/>
 
-            <rect x="357" y="14" width="145" height="26" rx="5" fill="var(--panel)" stroke="#059669" stroke-width="1.5"/>
-            <text x="429" y="31" fill="var(--text)" font-size="11" font-weight="bold" text-anchor="middle">Controller (.20)</text>
-            <line x1="429" y1="42" x2="429" y2="236" stroke="var(--border)" stroke-dasharray="5 4"/>
+              <rect x="357" y="14" width="145" height="26" rx="5" fill="var(--panel)" stroke="#059669" stroke-width="1.5"/>
+              <text x="429" y="31" fill="var(--text)" font-size="11" font-weight="bold" text-anchor="middle">Controller (.20)</text>
+              <line x1="429" y1="42" x2="429" y2="236" stroke="var(--border)" stroke-dasharray="5 4"/>
 
-            <rect x="620" y="14" width="145" height="26" rx="5" fill="var(--panel)" stroke="#059669" stroke-width="1.5"/>
-            <text x="692" y="31" fill="var(--text)" font-size="11" font-weight="bold" text-anchor="middle">Edge Tower (.30)</text>
-            <line x1="692" y1="42" x2="692" y2="236" stroke="var(--border)" stroke-dasharray="5 4"/>
+              <rect x="620" y="14" width="145" height="26" rx="5" fill="var(--panel)" stroke="#059669" stroke-width="1.5"/>
+              <text x="692" y="31" fill="var(--text)" font-size="11" font-weight="bold" text-anchor="middle">Edge Tower (.30)</text>
+              <line x1="692" y1="42" x2="692" y2="236" stroke="var(--border)" stroke-dasharray="5 4"/>
 
-            <line class="flow-march" x1="167" y1="78" x2="429" y2="78" stroke="#0284c7" stroke-width="2" stroke-dasharray="6 4"/>
-            <text x="298" y="70" fill="var(--text)" font-size="10.5" font-family="monospace" text-anchor="middle">GET /health (:9100) [OOB]</text>
+              <line class="flow-march" x1="167" y1="78" x2="429" y2="78" stroke="#0284c7" stroke-width="2" stroke-dasharray="6 4"/>
+              <text x="298" y="70" fill="var(--text)" font-size="10.5" font-family="monospace" text-anchor="middle">GET /health (:9100) [OOB]</text>
 
-            <line id="seqProbeLine" class="flow-march" x1="167" y1="126" x2="692" y2="126" stroke="#059669" stroke-width="2" stroke-dasharray="6 4"/>
-            <text x="429" y="118" fill="var(--text)" font-size="10.5" font-family="monospace" text-anchor="middle">ICMP / DF-1472 / TCP 8080 / DNS 53 Probes</text>
+              <line id="seqProbeLine" class="flow-march" x1="167" y1="126" x2="692" y2="126" stroke="#059669" stroke-width="2" stroke-dasharray="6 4"/>
+              <text x="429" y="118" fill="var(--text)" font-size="10.5" font-family="monospace" text-anchor="middle">ICMP / DF-1472 / TCP 8080 / DNS 53 Probes</text>
 
-            <line id="seqReplyLine" class="flow-march" x1="692" y1="172" x2="167" y2="172" stroke="#059669" stroke-width="2" stroke-dasharray="6 4"/>
-            <text id="seqReplyTxt" x="429" y="164" fill="var(--text)" font-size="10.5" font-family="monospace" text-anchor="middle">Healthy Ack / Edge Telemetry</text>
+              <line id="seqReplyLine" class="flow-march" x1="692" y1="172" x2="167" y2="172" stroke="#059669" stroke-width="2" stroke-dasharray="6 4"/>
+              <text id="seqReplyTxt" x="429" y="164" fill="var(--text)" font-size="10.5" font-family="monospace" text-anchor="middle">Healthy Ack / Edge Telemetry</text>
 
-            <line class="flow-march" x1="167" y1="216" x2="429" y2="216" stroke="#7c3aed" stroke-width="2" stroke-dasharray="6 4"/>
-            <text x="298" y="208" fill="var(--text)" font-size="10.5" font-family="monospace" text-anchor="middle">POST /heal/{code} (Auto-Solve + Verify)</text>
+              <line class="flow-march" x1="167" y1="216" x2="429" y2="216" stroke="#7c3aed" stroke-width="2" stroke-dasharray="6 4"/>
+              <text x="298" y="208" fill="var(--text)" font-size="10.5" font-family="monospace" text-anchor="middle">POST /heal/{code} (Auto-Solve + Verify)</text>
+            </g>
           </svg>
         </div>
       </div>
@@ -2109,10 +2105,10 @@ app = create_brain_app()
     function animatePackets() {
       if (playing) {
         animPhase = (animPhase + (animHealthy ? 0.015 : 0.005)) % 1;
-        document.getElementById('pkt12').setAttribute('cx', String(175 + animPhase * 190));
-        document.getElementById('pkt12').setAttribute('cy', String(150 - animPhase * 28));
-        document.getElementById('pkt23').setAttribute('cx', String(465 + animPhase * 195));
-        document.getElementById('pkt23').setAttribute('cy', String(122 + animPhase * 28));
+        document.getElementById('pkt12').setAttribute('cx', String(205 + animPhase * 140));
+        document.getElementById('pkt12').setAttribute('cy', String(142 - animPhase * 26));
+        document.getElementById('pkt23').setAttribute('cx', String(515 + animPhase * 135));
+        document.getElementById('pkt23').setAttribute('cy', String(116 + animPhase * 26));
       }
       if (faultStartMs !== null) {
         document.getElementById('mttrTimer').textContent = ((Date.now() - faultStartMs) / 1000).toFixed(1) + 's';
@@ -2120,6 +2116,33 @@ app = create_brain_app()
       requestAnimationFrame(animatePackets);
     }
     requestAnimationFrame(animatePackets);
+
+    // Figma-style free pan & zoom on SVG canvas
+    let svgZoom = 1, svgPanX = 0, svgPanY = 0, dragging = false, dragX = 0, dragY = 0;
+    function applySvgTransform() {
+      const t = `translate(${430 + svgPanX}, ${125 + svgPanY}) scale(${svgZoom}) translate(-430, -125)`;
+      document.getElementById('netViewport').setAttribute('transform', t);
+      document.getElementById('seqViewport').setAttribute('transform', t);
+      document.getElementById('zoomLbl').textContent = `${Math.round(svgZoom * 100)}%`;
+    }
+    function zoomBy(factor) {
+      svgZoom = Math.max(0.4, Math.min(2.8, svgZoom * factor));
+      applySvgTransform();
+    }
+    function resetZoom() {
+      svgZoom = 1; svgPanX = 0; svgPanY = 0;
+      applySvgTransform();
+    }
+    const cw = document.getElementById('canvasWrap');
+    cw.addEventListener('wheel', (e) => { e.preventDefault(); zoomBy(e.deltaY < 0 ? 1.12 : 1 / 1.12); }, { passive: false });
+    cw.addEventListener('pointerdown', (e) => { dragging = true; dragX = e.clientX; dragY = e.clientY; cw.style.cursor = 'grabbing'; });
+    window.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      svgPanX += (e.clientX - dragX); svgPanY += (e.clientY - dragY);
+      dragX = e.clientX; dragY = e.clientY;
+      applySvgTransform();
+    });
+    window.addEventListener('pointerup', () => { dragging = false; cw.style.cursor = 'grab'; });
 
     function pushPacket(src, dst, proto, info) {
       if (!playing) return;
@@ -2184,8 +2207,6 @@ app = create_brain_app()
       document.getElementById('ip1Label').textContent = `${ep.brain_ip || '192.168.1.10'} • ACTIVE`;
       document.getElementById('ip2Label').textContent = `${ep.controller_ip || '192.168.1.20'} • ${corr.healthy ? 'HEALTHY' : 'ERR: ' + corr.primary_alarm}`;
       document.getElementById('ip3Label').textContent = `${ep.edge_ip || '192.168.1.30'} • ${corr.healthy ? 'HEALTHY' : 'CASCADE'}`;
-      document.getElementById('lblDns').textContent = probe.dns_ok ? 'HEALTHY' : 'ERR: DNS-TIMEOUT';
-      document.getElementById('lblSvc').textContent = probe.ctrl_telecom_ok ? 'telecom0 UP' : 'ERR: IF-ADMIN-DOWN';
 
       const activeCat = CATALOG.find(c => c.code === (currentAlarm || selectedPreview));
       const osiTarget = activeCat ? activeCat.osi : 7;
@@ -2198,8 +2219,6 @@ app = create_brain_app()
       const l23 = corr.healthy ? '#059669' : (probe.edge_icmp_ok ? '#d97706' : '#dc2626');
       document.getElementById('link12').setAttribute('stroke', l12);
       document.getElementById('link23').setAttribute('stroke', l23);
-      document.getElementById('linkDns').setAttribute('stroke', probe.dns_ok ? '#0284c7' : '#dc2626');
-      document.getElementById('linkSvc').setAttribute('stroke', probe.ctrl_telecom_ok ? '#059669' : '#dc2626');
       document.getElementById('dropBarrier').setAttribute('visibility', probe.edge_icmp_ok ? 'hidden' : 'visible');
       document.getElementById('box2').setAttribute('stroke', corr.healthy ? '#059669' : '#dc2626');
       document.getElementById('box3').setAttribute('stroke', l23);
@@ -2354,6 +2373,10 @@ class BrainDesktopApp:
         self._mgr = BrainProcessManager(PROJECT_ROOT)
         self._opened_browser = False
         self._phase = 0.0
+        self._zoom = 1.0
+        self._pan_x = 0.0
+        self._pan_y = 0.0
+        self._drag_last = None
         self._ctrl_up = False
         self._edge_up = False
         self._healthy = True
@@ -2402,9 +2425,21 @@ class BrainDesktopApp:
         self.status_banner.pack(fill=tk.X, padx=12, pady=4)
 
         self.canvas = tk.Canvas(
-            self.root, height=200, bg="#f8fafc", highlightbackground="#cbd5e1", highlightthickness=1
+            self.root, height=210, bg="#f8fafc", highlightbackground="#cbd5e1", highlightthickness=1, cursor="fleur"
         )
         self.canvas.pack(fill=tk.X, padx=12, pady=4)
+        self.canvas.bind("<MouseWheel>", lambda e: self._zoom_by(1.12 if e.delta > 0 else 1 / 1.12))
+        self.canvas.bind("<ButtonPress-1>", self._drag_start)
+        self.canvas.bind("<B1-Motion>", self._drag_move)
+
+        z_bar = tk.Frame(self.root, bg="#eef2f7")
+        z_bar.pack(fill=tk.X, padx=12)
+        tk.Label(z_bar, text="Canvas: Scroll to Zoom • Drag to Pan", font=("Segoe UI", 8), fg="#475569", bg="#eef2f7").pack(side=tk.LEFT)
+        tk.Button(z_bar, text="Fit", font=("Segoe UI", 8, "bold"), command=self._reset_view).pack(side=tk.RIGHT, padx=2)
+        tk.Button(z_bar, text="+", font=("Segoe UI", 8, "bold"), command=lambda: self._zoom_by(1.15)).pack(side=tk.RIGHT, padx=2)
+        self.zoom_lbl = tk.Label(z_bar, text="100%", font=("Consolas", 8, "bold"), bg="#eef2f7", fg="#0f172a")
+        self.zoom_lbl.pack(side=tk.RIGHT, padx=4)
+        tk.Button(z_bar, text="−", font=("Segoe UI", 8, "bold"), command=lambda: self._zoom_by(1 / 1.15)).pack(side=tk.RIGHT, padx=2)
 
         self.metrics_lbl = tk.Label(
             self.root,
@@ -2424,15 +2459,42 @@ class BrainDesktopApp:
         )
         self.log_box.pack(fill=tk.BOTH, expand=True, padx=12, pady=(2, 12))
 
+    def _zoom_by(self, factor: float) -> None:
+        self._zoom = max(0.45, min(2.5, self._zoom * factor))
+        self.zoom_lbl.config(text=f"{int(round(self._zoom * 100))}%")
+
+    def _reset_view(self) -> None:
+        self._zoom = 1.0
+        self._pan_x = 0.0
+        self._pan_y = 0.0
+        self.zoom_lbl.config(text="100%")
+
+    def _drag_start(self, event) -> None:
+        self._drag_last = (event.x, event.y)
+
+    def _drag_move(self, event) -> None:
+        if self._drag_last is not None:
+            self._pan_x += event.x - self._drag_last[0]
+            self._pan_y += event.y - self._drag_last[1]
+            self._drag_last = (event.x, event.y)
+
     def _animate(self) -> None:
         c = self.canvas
         c.delete("all")
         w = max(700, c.winfo_width())
-        y = 95
+        h = max(200, c.winfo_height())
+        y = h * 0.5
         x1, x2, x3 = w * 0.18, w * 0.50, w * 0.82
 
-        for gx in range(18, w, 24):
-            for gy in range(18, 195, 24):
+        def tr(px: float, py: float) -> tuple[float, float]:
+            return (w * 0.5 + self._pan_x + (px - w * 0.5) * self._zoom,
+                    h * 0.5 + self._pan_y + (py - h * 0.5) * self._zoom)
+
+        step = max(10, int(22 * self._zoom))
+        ox = int(w * 0.5 + self._pan_x) % step
+        oy = int(h * 0.5 + self._pan_y) % step
+        for gx in range(ox, w, step):
+            for gy in range(oy, h, step):
                 c.create_oval(gx - 1, gy - 1, gx + 1, gy + 1, fill="#cbd5e1", outline="")
 
         running = self._mgr.is_running
@@ -2444,14 +2506,16 @@ class BrainDesktopApp:
         else:
             self._dash_offset = 0
 
-        c.create_line(x1 + 58, y, x2 - 58, y, fill=l12, width=2.5, dash=(6, 5), dashoffset=self._dash_offset)
-        c.create_line(x2 + 58, y, x3 - 58, y, fill=l23, width=2.5, dash=(6, 5), dashoffset=self._dash_offset)
+        p1a, p1b = tr(x1 + 58, y), tr(x2 - 58, y)
+        p2a, p2b = tr(x2 + 58, y), tr(x3 - 58, y)
+        c.create_line(*p1a, *p1b, fill=l12, width=2.5, dash=(6, 5), dashoffset=self._dash_offset)
+        c.create_line(*p2a, *p2b, fill=l23, width=2.5, dash=(6, 5), dashoffset=self._dash_offset)
 
         if running:
-            px1 = (x1 + 58) + self._phase * ((x2 - 58) - (x1 + 58))
-            c.create_oval(px1 - 4.5, y - 4.5, px1 + 4.5, y + 4.5, fill="#1d4ed8", outline="")
-            px2 = (x2 + 58) + self._phase * ((x3 - 58) - (x2 + 58))
-            c.create_oval(px2 - 4.5, y - 4.5, px2 + 4.5, y + 4.5, fill=l23, outline="")
+            px1, py1 = tr((x1 + 58) + self._phase * ((x2 - 58) - (x1 + 58)), y)
+            c.create_oval(px1 - 4.5, py1 - 4.5, px1 + 4.5, py1 + 4.5, fill="#1d4ed8", outline="")
+            px2, py2 = tr((x2 + 58) + self._phase * ((x3 - 58) - (x2 + 58)), y)
+            c.create_oval(px2 - 4.5, py2 - 4.5, px2 + 4.5, py2 + 4.5, fill=l23, outline="")
 
         nodes = [
             (x1, "Laptop 1: Brain NOC", "192.168.1.10 • ACTIVE", "#1d4ed8"),
@@ -2459,9 +2523,13 @@ class BrainDesktopApp:
             (x3, "Laptop 3: Edge Tower", f"192.168.1.30 • {'OK' if self._edge_up else 'WAIT'}", "#059669" if self._edge_up else "#64748b"),
         ]
         for nx, title, ip, col in nodes:
-            c.create_rectangle(nx - 68, y - 30, nx + 68, y + 30, fill="#ffffff", outline=col, width=1.8, dash=(5, 4))
-            c.create_text(nx, y - 8, text=title, fill="#0f172a", font=("Segoe UI", 8, "bold"))
-            c.create_text(nx, y + 11, text=ip, fill="#475569", font=("Consolas", 8))
+            rx0, ry0 = tr(nx - 68, y - 30)
+            rx1, ry1 = tr(nx + 68, y + 30)
+            tx1, ty1 = tr(nx, y - 8)
+            tx2, ty2 = tr(nx, y + 11)
+            c.create_rectangle(rx0, ry0, rx1, ry1, fill="#ffffff", outline=col, width=1.8, dash=(5, 4))
+            c.create_text(tx1, ty1, text=title, fill="#0f172a", font=("Segoe UI", max(7, int(8 * self._zoom)), "bold"))
+            c.create_text(tx2, ty2, text=ip, fill="#475569", font=("Consolas", max(6, int(8 * self._zoom))))
 
         self.root.after(45, self._animate)
 

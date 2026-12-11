@@ -507,6 +507,10 @@ class EdgeDesktopApp:
         self._playing = True
         self._phase = 0.0
         self._dash_offset = 0
+        self._zoom = 1.0
+        self._pan_x = 0.0
+        self._pan_y = 0.0
+        self._drag_last = None
         self._status = "STOPPED"
         self._alarm = "NONE"
         self._rtt_txt = "--"
@@ -605,11 +609,20 @@ class EdgeDesktopApp:
         self.net_btn.pack(side=tk.LEFT, padx=(0, 4))
         self.seq_btn.pack(side=tk.LEFT)
 
-        self.play_btn = tk.Button(c_bar, text="⏸ PAUSE", font=("Segoe UI", 8, "bold"), padx=8, command=self._toggle_play)
-        self.play_btn.pack(side=tk.RIGHT)
+        tk.Button(c_bar, text="Fit", font=("Segoe UI", 8, "bold"), padx=6, command=self._reset_view).pack(side=tk.RIGHT, padx=(2, 0))
+        tk.Button(c_bar, text="+", font=("Segoe UI", 8, "bold"), padx=6, command=lambda: self._zoom_by(1.15)).pack(side=tk.RIGHT, padx=2)
+        self.zoom_lbl = tk.Label(c_bar, text="100%", font=("Consolas", 8, "bold"))
+        self.zoom_lbl.pack(side=tk.RIGHT, padx=4)
+        tk.Button(c_bar, text="−", font=("Segoe UI", 8, "bold"), padx=6, command=lambda: self._zoom_by(1 / 1.15)).pack(side=tk.RIGHT, padx=2)
 
-        self.canvas = tk.Canvas(self.center_panel, height=230, highlightthickness=0)
+        self.play_btn = tk.Button(c_bar, text="⏸ PAUSE", font=("Segoe UI", 8, "bold"), padx=8, command=self._toggle_play)
+        self.play_btn.pack(side=tk.RIGHT, padx=(0, 8))
+
+        self.canvas = tk.Canvas(self.center_panel, height=230, highlightthickness=0, cursor="fleur")
         self.canvas.pack(fill=tk.BOTH, expand=True, padx=8, pady=(0, 8))
+        self.canvas.bind("<MouseWheel>", lambda e: self._zoom_by(1.12 if e.delta > 0 else 1 / 1.12))
+        self.canvas.bind("<ButtonPress-1>", self._drag_start)
+        self.canvas.bind("<B1-Motion>", self._drag_move)
 
         # RIGHT PANEL
         self.right_panel = tk.Frame(self.body, bd=1, relief=tk.SOLID)
@@ -689,11 +702,31 @@ class EdgeDesktopApp:
         self.canvas.configure(bg=alt)
         self.theme_btn.configure(text="☀ Light" if self._dark else "🌙 Dark", bg=alt, fg=fg)
         self.play_btn.configure(bg=alt, fg=fg)
+        self.zoom_lbl.configure(bg=panel, fg=fg)
         self._update_tab_colors()
         for card in self._svc_cards:
             card.configure(bg=alt)
             for child in card.winfo_children():
                 child.configure(bg=alt, fg=fg)
+
+    def _zoom_by(self, factor: float) -> None:
+        self._zoom = max(0.45, min(2.5, self._zoom * factor))
+        self.zoom_lbl.config(text=f"{int(round(self._zoom * 100))}%")
+
+    def _reset_view(self) -> None:
+        self._zoom = 1.0
+        self._pan_x = 0.0
+        self._pan_y = 0.0
+        self.zoom_lbl.config(text="100%")
+
+    def _drag_start(self, event) -> None:
+        self._drag_last = (event.x, event.y)
+
+    def _drag_move(self, event) -> None:
+        if self._drag_last is not None:
+            self._pan_x += event.x - self._drag_last[0]
+            self._pan_y += event.y - self._drag_last[1]
+            self._drag_last = (event.x, event.y)
 
     def _animate(self) -> None:
         c = self.canvas
@@ -704,8 +737,15 @@ class EdgeDesktopApp:
         txt_col = "#e2e8f0" if self._dark else "#0f172a"
         card_bg = "#13203b" if self._dark else "#ffffff"
 
-        for gx in range(16, w, 22):
-            for gy in range(16, h, 22):
+        def tr(px: float, py: float) -> tuple[float, float]:
+            return (w * 0.5 + self._pan_x + (px - w * 0.5) * self._zoom,
+                    h * 0.5 + self._pan_y + (py - h * 0.5) * self._zoom)
+
+        step = max(10, int(22 * self._zoom))
+        ox = int(w * 0.5 + self._pan_x) % step
+        oy = int(h * 0.5 + self._pan_y) % step
+        for gx in range(ox, w, step):
+            for gy in range(oy, h, step):
                 c.create_oval(gx - 1, gy - 1, gx + 1, gy + 1, fill=dot_col, outline="")
 
         running = self._mgr.is_running or self._status != "STOPPED"
@@ -718,28 +758,29 @@ class EdgeDesktopApp:
 
         lcol = ("#059669" if self._status == "UP" else ("#d97706" if self._status in ("SLOW", "DEGRADED") else ("#dc2626" if self._status == "DOWN" else "#3b82f6"))) if running else "#94a3b8"
 
-        wf_txt = "WORKFLOW IDLE — Click ▶ START EDGE TARGET to begin" if not running else f"LIVE WORKFLOW [{self._status}]: Edge (.30) <-> Controller (.20) <-> Brain (.10)"
+        wf_txt = "WORKFLOW IDLE — Click ▶ START (Drag to pan • Scroll to zoom)" if not running else f"LIVE WORKFLOW [{self._status}]: Edge (.30) <-> Controller (.20) <-> Brain (.10)"
         c.create_text(12, 12, anchor="w", text=wf_txt, fill=lcol, font=("Consolas", 8, "bold"))
 
         if self._view_mode == "SEQUENCE":
             lanes = [(w * 0.2, "Edge (.30)"), (w * 0.5, "Controller (.20)"), (w * 0.8, "Brain (.10)")]
             for lx, t in lanes:
-                c.create_rectangle(lx - 55, 28, lx + 55, 52, fill=card_bg, outline="#1d4ed8", width=1.5)
-                c.create_text(lx, 40, text=t, fill=txt_col, font=("Segoe UI", 8, "bold"))
-                c.create_line(lx, 54, lx, h - 14, fill="#64748b", dash=(5, 4))
-            c.create_line(lanes[0][0], 95, lanes[2][0], 95, fill=lcol, width=2, dash=(6, 5), dashoffset=self._dash_offset)
-            c.create_text(w * 0.5, 82, text=f"Upstream Ping ({self._rtt_txt}, Loss {self._loss:.0f}%)", fill=txt_col, font=("Consolas", 8))
-            c.create_line(lanes[2][0], 150, lanes[0][0], 150, fill=lcol, width=2, dash=(6, 5), dashoffset=self._dash_offset)
-            c.create_text(w * 0.5, 137, text=f"Edge Alarm: {self._alarm}", fill=txt_col, font=("Consolas", 8, "bold"))
+                p0, p1 = tr(lx - 55, 28), tr(lx + 55, 52)
+                c.create_rectangle(*p0, *p1, fill=card_bg, outline="#1d4ed8", width=1.5)
+                c.create_text(*tr(lx, 40), text=t, fill=txt_col, font=("Segoe UI", max(7, int(8 * self._zoom)), "bold"))
+                c.create_line(*tr(lx, 54), *tr(lx, h - 14), fill="#64748b", dash=(5, 4))
+            c.create_line(*tr(lanes[0][0], 95), *tr(lanes[2][0], 95), fill=lcol, width=2, dash=(6, 5), dashoffset=self._dash_offset)
+            c.create_text(*tr(w * 0.5, 82), text=f"Upstream Ping ({self._rtt_txt}, Loss {self._loss:.0f}%)", fill=txt_col, font=("Consolas", max(7, int(8 * self._zoom))))
+            c.create_line(*tr(lanes[2][0], 150), *tr(lanes[0][0], 150), fill=lcol, width=2, dash=(6, 5), dashoffset=self._dash_offset)
+            c.create_text(*tr(w * 0.5, 137), text=f"Edge Alarm: {self._alarm}", fill=txt_col, font=("Consolas", max(7, int(8 * self._zoom)), "bold"))
         else:
             y = h * 0.54
             x1, x2, x3 = w * 0.18, w * 0.50, w * 0.82
-            c.create_line(x1 + 60, y, x2 - 60, y, fill=lcol, width=2.5, dash=(6, 5), dashoffset=self._dash_offset)
-            c.create_line(x2 + 60, y, x3 - 60, y, fill=lcol, width=2.5, dash=(6, 5), dashoffset=self._dash_offset)
+            c.create_line(*tr(x1 + 66, y), *tr(x2 - 66, y), fill=lcol, width=2.5, dash=(6, 5), dashoffset=self._dash_offset)
+            c.create_line(*tr(x2 + 66, y), *tr(x3 - 66, y), fill=lcol, width=2.5, dash=(6, 5), dashoffset=self._dash_offset)
 
             if running and self._status != "DOWN":
-                px = (x1 + 60) + self._phase * ((x3 - 60) - (x1 + 60))
-                c.create_oval(px - 5, y - 5, px + 5, y + 5, fill=lcol, outline="")
+                px, py = tr((x1 + 66) + self._phase * ((x3 - 66) - (x1 + 66)), y)
+                c.create_oval(px - 5, py - 5, px + 5, py + 5, fill=lcol, outline="")
 
             edge_sub = f"192.168.1.30 • {self._alarm}" if self._alarm != "NONE" else "192.168.1.30 • HEALTHY"
             for nx, title, sub, col in (
@@ -747,9 +788,10 @@ class EdgeDesktopApp:
                 (x2, "Controller (Router)", "192.168.1.20 • TRANSIT", "#1d4ed8"),
                 (x3, "Brain NOC", "192.168.1.10 • POLLER", "#059669" if self._status == "UP" else lcol),
             ):
-                c.create_rectangle(nx - 66, y - 30, nx + 66, y + 30, fill=card_bg, outline=col, width=1.8, dash=(5, 4))
-                c.create_text(nx, y - 8, text=title, fill=txt_col, font=("Segoe UI", 8, "bold"))
-                c.create_text(nx, y + 11, text=sub, fill=col if "NONE" not in sub else "#64748b", font=("Consolas", 7))
+                p0, p1 = tr(nx - 66, y - 30), tr(nx + 66, y + 30)
+                c.create_rectangle(*p0, *p1, fill=card_bg, outline=col, width=1.8, dash=(5, 4))
+                c.create_text(*tr(nx, y - 8), text=title, fill=txt_col, font=("Segoe UI", max(7, int(8 * self._zoom)), "bold"))
+                c.create_text(*tr(nx, y + 11), text=sub, fill=col if "NONE" not in sub else "#64748b", font=("Consolas", max(6, int(7 * self._zoom))))
 
         self.root.after(45, self._animate)
 

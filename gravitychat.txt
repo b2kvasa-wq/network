@@ -161,3 +161,8 @@ Implemented in `laptop1_brain_app/src/rag_engine.py` (`HybridRAGEngine`):
   enforced universal Start/Stop/Reset/Inject button enable rules, synced live workflow
   animation strictly to running state (`ACTIVE WORKFLOW` step tracker), and added native
   KDE `kdialog -> sudo -S` authentication fallback before `pkexec` on Laptop 2.
+- [2026-12-12 Figma Zoom & 3-Node Cleanup] Removed extra synthetic DNS/Telecom boxes so
+  only the 3 real existing laptops (`Brain .10`, `Controller .20`, `Edge Tower .30`) appear,
+  and added Figma-style free Pan & cursor-anchored Mouse-Wheel Zoom (`0.4x-2.8x` + `-/100%/+/Fit`)
+  with infinite dot-grid scaling across all 3 apps (`controller_app.py`, `index.html`,
+  `brain_desktop_app.py`, `edge_desktop_app.py`).
