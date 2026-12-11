@@ -1,0 +1,143 @@
+================================================================================
+GRAVITYCHAT.TXT — ANTIGRAVITY PROJECT MEMORY & KNOWLEDGE BASE
+================================================================================
+Project Name : Real-Time 3-Laptop Telecom NOC Simulator & Adaptive RAG Resolver
+GitHub Repo  : https://github.com/b2kvasa-wq/network.git (Owner: VASANTH S / b2kvasa-wq)
+Branch       : main
+Last Updated : 2026-12-11T23:48+05:30
+
+MANDATORY WORKFLOW RULE FOR ANTIGRAVITY:
+  After EVERY update, fix, or new file creation in this repository:
+  1. Update `gravitychat.txt` with what changed and the latest test/sync status.
+  2. Run all relevant syntax and `pytest` checks.
+  3. Commit changes and run `git push origin main` to update GitHub immediately.
+
+================================================================================
+1. CORE PROJECT IDEA & GAMIFIED NOC DESIGN
+================================================================================
+- Built as an industrial-style mini telecom network simulator across 3 physical
+  laptops (no fake log printing: real packets degrade across the wire).
+- Gamified "NOC Network Defender" workflow:
+  * Normal State: Green animated SVG topology, low RTT (~2-5ms), 0% packet loss.
+  * Fault Injection (Laptop 2): Injects any of 9 real ITU-T X.733 OS faults.
+    Because Laptop 3's traffic routes through Laptop 2, errors cascade to Laptop 3.
+  * Live Detection & Correlation (Laptop 1): 2s parallel wire probes detect the
+    drop, `AlarmCorrelationEngine` separates primary root cause on Laptop 2 from
+    secondary downstream symptoms on Laptop 3, computes Blast Radius %, logs an
+    SQLite (WAL) ticket, starts an MTTR timer, and plays a dual-tone alarm chime.
+  * Dual Resolution Modes on Laptop 1:
+    - Mode A (Guided Manual Solve): Engineer inspects RAG citations + numbered
+      steps and runs commands in the NOC CLI Console (`show faults`, `show mtu`,
+      `show route`, `show tc`, `fix <CODE>`), earning higher troubleshooting points.
+    - Mode B (One-Click ⚡ Auto-Solve Error): Calls Laptop 2's out-of-band
+      management port (`:9100/heal/<CODE>`), re-probes the link to verify 0%
+      packet loss, closes the ticket, updates score, and exports Post-Mortem (.md)
+      and ServiceNow/Jira-compatible ITSM (.json).
+
+================================================================================
+2. 3-LAPTOP HARDWARE, OS & NETWORK TOPOLOGY
+================================================================================
+All 3 laptops connect to ONE dedicated mobile hotspot or router (default subnet
+`192.168.1.0/24`, gateway `192.168.1.1`; scripts auto-read `config.env` /
+`config/network.env` and Windows `setup_windows.ps1` auto-detects gateway).
+
+1. LAPTOP 1 — BRAIN NOC CONTROLLER & RAG ENGINE (`laptop1_brain_app/`)
+   - Hardware/OS : ASUS ROG (Windows 10/11)
+   - Static IP   : 192.168.1.10 (static host route: 192.168.1.30 via 192.168.1.20)
+   - Ports       : TCP 8000 (FastAPI + 60 FPS SVG Game UI)
+   - Desktop App : `Start_Brain_App.bat` -> `brain_desktop_app.py` (Tkinter)
+   - Shortcut    : `run_tests_and_create_app.ps1` creates `System1_Brain_NOC_App.lnk`
+
+2. LAPTOP 2 — ERROR CONTROLLER / CORE TRANSIT ROUTER (`laptop2_controller_app/` + root)
+   - Hardware/OS : Ryzen 7 + RTX 3050, Kubuntu Plasma KDE
+   - Static IP   : 192.168.1.20 (`wlx60156f38356d`, virtual `telecom0`)
+   - Kernel Rules: `net.ipv4.ip_forward=1`, `send_redirects=0`, `iptables -P FORWARD ACCEPT`
+   - Ports       : TCP 9100 (Out-of-Band Control Agent — EXEMPT from faults),
+                   TCP 8080 (Simulated Telecom Worker)
+   - Desktop App : `laptop2_controller_app/controller_app.py` (Real-Time PyQt6 GUI
+                   showing live 3-laptop mesh badges, kernel telemetry, 9 fault toggle
+                   buttons, START button, STOP & RESTORE WIFI button, and closeEvent cleanup)
+   - Shortcut    : `laptop2_controller_app/run_tests_and_create_app.sh` creates
+                   `~/Desktop/System2_Error_Controller.desktop` and app menu entry
+
+3. LAPTOP 3 — EDGE TARGET / CELL TOWER #402 (`laptop3_edge_app/`)
+   - Hardware/OS : HP Victus RTX 3050 (Windows 10/11)
+   - Static IP   : 192.168.1.30 (static host route: 192.168.1.10 via 192.168.1.20)
+   - Ports       : TCP 9100 (`/health`, `/metrics`), TCP 8080 (`EDGE-TOWER-402-OK`),
+                   UDP 53 (`_MiniDNSHandler` for `tower01.telecom.local`)
+   - Desktop App : `Start_Edge_App.bat` -> `edge_desktop_app.py` (Tkinter)
+   - Shortcut    : `run_tests_and_create_app.ps1` creates `System3_Edge_Target_App.lnk`
+
+================================================================================
+3. THE 9 ITU-T X.733 REAL OS FAULTS (NO POWER CUTS)
+================================================================================
+1. LINK-DOWN-001 (L1/L2)      : `iptables -I FORWARD` DROP between BRAIN_IP & EDGE_IP
+2. PKT-DROP-002 (L2)          : `tc prio` + `netem loss 35%` filtered to `dst EDGE_IP/32`
+3. LAT-HIGH-003 (L3/L4)       : `tc prio` + `netem delay 450ms 40ms` filtered to `EDGE_IP`
+4. CONG-Q-004 (L2/L3)         : `tc prio` + `netem rate 256kbit delay 200ms 80ms loss 10%`
+5. DNS-TIMEOUT-005 (L7)       : `iptables -I FORWARD` DROP UDP/TCP `--dport 53`
+6. DHCP-EXHAUST-006 (L7)      : `iptables -I FORWARD` DROP UDP `--dport 67:68` + `dhcp_pool_free=0`
+7. BGP-ROUTE-FLAP-007 (L3)    : `sysctl -w net.ipv4.ip_forward=0`
+8. IF-ADMIN-DOWN-009 (L1/L2)  : `ip link set telecom0 down` + stop TCP 8080 worker
+9. CFG-MTU-MISMATCH-010 (L2/3): `ip link set wlx60156f38356d mtu 900` (DF-1472 blackhole)
+
+Safeguard: Management port TCP 9100 is protected (`iptables -I INPUT/OUTPUT` ACCEPT)
+and `tc` rules use `prio` + `u32` matching only `dst EDGE_IP/32`, so Brain's Auto-Solve
+and Laptop 2's GUI always stay reachable. `atexit`, `SIGINT`, `SIGTERM`, and
+`closeEvent` reset all network rules back to healthy defaults.
+
+================================================================================
+4. ADAPTIVE HYBRID RAG ENGINE ARCHITECTURE (MODULES M1-M8)
+================================================================================
+Implemented in `laptop1_brain_app/src/rag_engine.py` (`HybridRAGEngine`):
+- Offline-ready with zero external model downloads required (`rank_bm25` /
+  `_PureBM25` + `TfidfVectorizer` / `_PureTfidfCosine` bigram+unigram cosine).
+- M1: Structured JSON output (`alarm_code`, `root_cause`, `fix_steps`, `confidence`, `citations`).
+- M2: Live NOC CLI diagnostic enrichment (`show mtu`, `show route`, `show tc`, etc.).
+- M3: 3-way manual chunking (`alarm_header`, `symptom`, `remediation`) + `past_tickets.json`.
+- M4: Multi-query synonym rewriting (`_SYNONYM_MAP`).
+- M5: Hybrid BM25 + Dense Vector Cosine fused with Reciprocal Rank Fusion (`RRF K=60`).
+- M6: Adaptive Routing (`FAST_PATH_CATALOG` for known codes vs `HYBRID_RRF` for symptoms/CLI).
+- M8: Grounded citation verification + Abstention Gate (`confidence < 0.55` disables
+      Auto-Solve and recommends manual CLI triage) + post-fix live network re-probe.
+
+================================================================================
+5. COMPLETE FILE STRUCTURE
+================================================================================
+- Root (System 2 core + Git):
+  `src/` (`settings.py`, `telecom_service.py`, `fault_engine.py`, `telemetry.py`, `agent_server.py`)
+  `cli/fault_panel.py`, `config/network.env`, `scripts/` (`setup_router.sh`,
+  `start_controller.sh`, `start_controller_root.sh`, `set_static_ip.sh`,
+  `restore_dhcp.sh`, `self_test.sh`, `emergency_reset.sh`), `tests/test_agent.py`,
+  `gui/controller_desktop_app.py`, `.gitignore`, `README.md`, `gravitychat.txt`
+- `laptop1_brain_app/`:
+  `brain_desktop_app.py`, `Start_Brain_App.bat`, `setup_windows.ps1`,
+  `reset_network.ps1`, `run_tests_and_create_app.ps1`, `config.env`,
+  `kb/` (`vendor_manuals.json`, `past_tickets.json`), `src/` (`config.py`,
+  `rag_engine.py`, `correlator.py`, `database.py`, `poller.py`, `server.py`),
+  `static/index.html`, `tests/test_brain.py`, `AGENT_SETUP_PROMPT.txt`,
+  `HOW_TO_RUN.txt`, `lap1.txt`
+- `laptop2_controller_app/`:
+  `controller_app.py`, `start_controller_app.sh`, `Start_Controller_App.desktop`,
+  `run_tests_and_create_app.sh`, `AGENT_SETUP_PROMPT.txt`, `HOW_TO_RUN.txt`
+- `laptop3_edge_app/`:
+  `edge_agent.py`, `edge_monitor.py`, `edge_desktop_app.py`, `Start_Edge_App.bat`,
+  `setup_windows.ps1`, `reset_network.ps1`, `run_tests_and_create_app.ps1`,
+  `config.env`, `tests/test_edge.py`, `AGENT_SETUP_PROMPT.txt`, `HOW_TO_RUN.txt`, `lap3.txt`
+
+================================================================================
+6. UPDATE & TEST CHANGELOG
+================================================================================
+- [2026-12-11 a5624f3] Organized 3 separate laptop app folders, renamed `lap3.txt`,
+  refactored all 3 apps with OOP (`WireProbeRunner` parallel probes, `AlarmCorrelationEngine`,
+  `EdgeAgentServer`, `TelemetryCollector`, `WhitelistedCliHandler`, `ControllerApiClient`),
+  and added `AGENT_SETUP_PROMPT.txt` & `HOW_TO_RUN.txt`.
+- [2026-12-11 8b2459f] Hardened Windows `setup_windows.ps1`/`reset_network.ps1` to read
+  `config.env` & auto-detect gateway, raised ping timeout to 1200ms (`-n 4`) for `LAT-HIGH-003`,
+  added dynamic SVG IPs, added `closeEvent` cleanup on Kubuntu app, and pushed to
+  `https://github.com/b2kvasa-wq/network.git` (`main`).
+- [2026-12-11 Latest] Upgraded Laptop 2 `controller_app.py` with real-time 3-laptop mesh
+  status badges (`Laptop 1 :8000`, `Laptop 2 :9100`, `Laptop 3 :9100`), added post-test
+  automatic Desktop App shortcut installers (`run_tests_and_create_app.sh` on Kubuntu and
+  `run_tests_and_create_app.ps1` on Laptop 1 & Laptop 3), and created `gravitychat.txt`
+  to persist full project memory on GitHub after every update.

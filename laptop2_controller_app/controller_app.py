@@ -1,4 +1,4 @@
-"""OOP PyQt6 Desktop App for Laptop 2 (Error Controller PC 2)."""
+"""Real-Time OOP PyQt6 Desktop App for Laptop 2 (Error Controller PC 2)."""
 
 from __future__ import annotations
 
@@ -41,11 +41,31 @@ FAULTS: tuple[tuple[str, str, str], ...] = (
 )
 
 
+def _load_env_ips(env_path: Path) -> tuple[str, str, str]:
+    vals: dict[str, str] = {}
+    if env_path.exists():
+        for raw in env_path.read_text(encoding="utf-8").splitlines():
+            line = raw.strip()
+            if line and not line.startswith("#") and "=" in line:
+                k, v = line.split("=", 1)
+                vals[k.strip()] = v.strip()
+    return (
+        vals.get("BRAIN_IP", "192.168.1.10"),
+        vals.get("CONTROLLER_IP", "192.168.1.20"),
+        vals.get("EDGE_IP", "192.168.1.30"),
+    )
+
+
 class ControllerApiClient:
-    """Durable HTTP client for communicating with the local Error Controller agent."""
+    """Durable HTTP client for local agent and peer laptop status checks."""
 
     def __init__(self, base_url: str = BASE_URL) -> None:
         self._base_url = base_url.rstrip("/")
+
+    @staticmethod
+    def get_url_json(url: str, timeout: float = 0.8) -> dict[str, Any]:
+        with urllib.request.urlopen(url, timeout=timeout) as resp:
+            return json.loads(resp.read().decode("utf-8"))
 
     def request_json(self, method: str, path: str, timeout: float = 3.0) -> dict[str, Any]:
         req = urllib.request.Request(f"{self._base_url}{path}", method=method)
@@ -67,31 +87,35 @@ class ControllerApiClient:
 
 
 class ErrorControllerWindow(QMainWindow):
-    """Main desktop GUI managing System 2 startup, fault injection, and DHCP recovery."""
+    """Real-time desktop GUI managing System 2 startup, 3-laptop link status, and fault injection."""
 
     log_signal = pyqtSignal(str)
     status_signal = pyqtSignal(str, bool)
+    mesh_signal = pyqtSignal(dict)
 
     def __init__(self, project_root: Path = PROJECT_ROOT) -> None:
         super().__init__()
         self._root = project_root
+        self._brain_ip, self._ctrl_ip, self._edge_ip = _load_env_ips(self._root / "config" / "network.env")
         self._api = ControllerApiClient()
         self._server_proc: subprocess.Popen[str] | None = None
         self._active_faults: set[str] = set()
         self._fault_buttons: dict[str, QPushButton] = {}
+        self._poll_busy = False
 
-        self.setWindowTitle("System 2 — Error Controller PC 2 (Desktop App)")
-        self.resize(860, 650)
+        self.setWindowTitle("System 2 — Error Controller PC 2 (Real-Time Desktop App)")
+        self.resize(900, 710)
         self._build_ui()
 
         self.log_signal.connect(self._append_log)
         self.status_signal.connect(self._set_status_banner)
+        self.mesh_signal.connect(self._apply_mesh_snapshot)
 
         self._poll_timer = QTimer(self)
         self._poll_timer.setInterval(1500)
-        self._poll_timer.timeout.connect(self._refresh_telemetry)
+        self._poll_timer.timeout.connect(self._schedule_refresh)
         self._poll_timer.start()
-        self._refresh_telemetry()
+        self._schedule_refresh()
 
     def _build_ui(self) -> None:
         self.setStyleSheet(
@@ -109,14 +133,14 @@ class ErrorControllerWindow(QMainWindow):
         central = QWidget()
         self.setCentralWidget(central)
         layout = QVBoxLayout(central)
-        layout.setSpacing(12)
+        layout.setSpacing(10)
 
-        header = QLabel("SYSTEM 2: ERROR CONTROLLER PC 2 (KUBUNTU TRANSIT ROUTER)")
-        header.setFont(QFont("Noto Sans", 14, QFont.Weight.Bold))
+        header = QLabel("SYSTEM 2: ERROR CONTROLLER PC 2 (KUBUNTU REAL-TIME ROUTER & INJECTOR)")
+        header.setFont(QFont("Noto Sans", 13, QFont.Weight.Bold))
         header.setStyleSheet("color: #38bdf8;")
         layout.addWidget(header)
 
-        self.status_label = QLabel("STATUS: STOPPED (Click START to configure 192.168.1.20 & launch)")
+        self.status_label = QLabel(f"STATUS: STOPPED (Click START to configure {self._ctrl_ip} & launch)")
         self.status_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.status_label.setStyleSheet(
             "background-color: #1e293b; border: 1px solid #475569; border-radius: 8px; padding: 10px; font-weight: bold;"
@@ -125,20 +149,32 @@ class ErrorControllerWindow(QMainWindow):
 
         btn_row = QHBoxLayout()
         self.start_btn = QPushButton("▶  START ERROR CONTROLLER")
-        self.start_btn.setStyleSheet("background-color: #059669; border: none; color: white; font-size: 14px; padding: 14px;")
+        self.start_btn.setStyleSheet("background-color: #059669; border: none; color: white; font-size: 14px; padding: 13px;")
         self.start_btn.clicked.connect(self._on_start_clicked)
         btn_row.addWidget(self.start_btn)
 
         self.stop_btn = QPushButton("⏹  STOP & RESTORE WIFI (DHCP)")
-        self.stop_btn.setStyleSheet("background-color: #dc2626; border: none; color: white; font-size: 14px; padding: 14px;")
+        self.stop_btn.setStyleSheet("background-color: #dc2626; border: none; color: white; font-size: 14px; padding: 13px;")
         self.stop_btn.clicked.connect(self._on_stop_clicked)
         btn_row.addWidget(self.stop_btn)
 
         self.reset_btn = QPushButton("↺  Reset All Faults")
-        self.reset_btn.setStyleSheet("background-color: #d97706; border: none; color: white; font-size: 13px; padding: 14px;")
+        self.reset_btn.setStyleSheet("background-color: #d97706; border: none; color: white; font-size: 13px; padding: 13px;")
         self.reset_btn.clicked.connect(self._on_reset_faults)
         btn_row.addWidget(self.reset_btn)
         layout.addLayout(btn_row)
+
+        # Real-time 3-Laptop Connection Strip
+        mesh_box = QGroupBox("Real-Time 3-Laptop Network Status")
+        mesh_layout = QHBoxLayout(mesh_box)
+        self.lap1_badge = QLabel(f"Laptop 1 Brain ({self._brain_ip}:8000)\nWAITING")
+        self.lap2_badge = QLabel(f"Laptop 2 Controller ({self._ctrl_ip}:9100)\nSTOPPED")
+        self.lap3_badge = QLabel(f"Laptop 3 Edge ({self._edge_ip}:9100)\nWAITING")
+        for lbl in (self.lap1_badge, self.lap2_badge, self.lap3_badge):
+            lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            lbl.setStyleSheet("background-color: #13203b; border: 1px solid #334155; border-radius: 6px; padding: 8px; font-weight: bold;")
+            mesh_layout.addWidget(lbl)
+        layout.addWidget(mesh_box)
 
         telem_box = QGroupBox("Live Kernel & Network Telemetry")
         telem_layout = QHBoxLayout(telem_box)
@@ -151,7 +187,7 @@ class ErrorControllerWindow(QMainWindow):
         grid = QGridLayout(faults_box)
         for idx, (code, label, layer) in enumerate(FAULTS):
             btn = QPushButton(f"{label}\n[{code} | {layer}]")
-            btn.setMinimumHeight(56)
+            btn.setMinimumHeight(54)
             btn.clicked.connect(lambda _checked=False, c=code: self._on_toggle_fault(c))
             self._fault_buttons[code] = btn
             grid.addWidget(btn, idx // 3, idx % 3)
@@ -183,7 +219,7 @@ class ErrorControllerWindow(QMainWindow):
 
     def _on_start_clicked(self) -> None:
         self.start_btn.setEnabled(False)
-        self.log_signal.emit("[START] Applying static IP 192.168.1.20 and starting Error Controller...")
+        self.log_signal.emit(f"[START] Applying static IP {self._ctrl_ip} and starting Error Controller...")
 
         def worker() -> None:
             try:
@@ -202,7 +238,7 @@ class ErrorControllerWindow(QMainWindow):
                 try:
                     self._api.health()
                     self.log_signal.emit("[INFO] Controller server already running on :9100.")
-                    self.status_signal.emit("STATUS: RUNNING on 192.168.1.20:9100 (Ready for Brain & Edge)", True)
+                    self.status_signal.emit(f"STATUS: RUNNING on {self._ctrl_ip}:9100 (Ready for Brain & Edge)", True)
                     return
                 except Exception:
                     pass
@@ -275,25 +311,75 @@ class ErrorControllerWindow(QMainWindow):
 
         self._run_async(worker)
 
-    def _refresh_telemetry(self) -> None:
-        try:
-            data = self._api.health()
-        except Exception:
+    def _schedule_refresh(self) -> None:
+        if self._poll_busy:
+            return
+        self._poll_busy = True
+
+        def worker() -> None:
+            snap: dict[str, Any] = {"ctrl": None, "brain_up": False, "edge": None}
+            try:
+                snap["ctrl"] = self._api.health()
+            except Exception:
+                snap["ctrl"] = None
+            try:
+                self._api.get_url_json(f"http://{self._brain_ip}:8000/api/state", timeout=0.6)
+                snap["brain_up"] = True
+            except Exception:
+                snap["brain_up"] = False
+            try:
+                snap["edge"] = self._api.get_url_json(f"http://{self._edge_ip}:9100/health", timeout=0.6)
+            except Exception:
+                snap["edge"] = None
+            self.mesh_signal.emit(snap)
+
+        self._run_async(worker)
+
+    def _apply_mesh_snapshot(self, snap: dict[str, Any]) -> None:
+        self._poll_busy = False
+        data = snap.get("ctrl")
+        brain_up = bool(snap.get("brain_up"))
+        edge = snap.get("edge")
+
+        if brain_up:
+            self.lap1_badge.setText(f"Laptop 1 Brain ({self._brain_ip}:8000)\nCONNECTED")
+            self.lap1_badge.setStyleSheet("background-color: #064e3b; border: 1px solid #10b981; color: #a7f3d0; border-radius: 6px; padding: 8px; font-weight: bold;")
+        else:
+            self.lap1_badge.setText(f"Laptop 1 Brain ({self._brain_ip}:8000)\nWAITING")
+            self.lap1_badge.setStyleSheet("background-color: #13203b; border: 1px solid #334155; color: #94a3b8; border-radius: 6px; padding: 8px; font-weight: bold;")
+
+        if edge:
+            e_alarm = edge.get("edge_alarm", "NONE")
+            e_bg = "#064e3b" if e_alarm == "NONE" else "#92400e"
+            e_bd = "#10b981" if e_alarm == "NONE" else "#f59e0b"
+            self.lap3_badge.setText(f"Laptop 3 Edge ({self._edge_ip}:9100)\nCONNECTED | {e_alarm}")
+            self.lap3_badge.setStyleSheet(f"background-color: {e_bg}; border: 1px solid {e_bd}; color: #fff; border-radius: 6px; padding: 8px; font-weight: bold;")
+        else:
+            self.lap3_badge.setText(f"Laptop 3 Edge ({self._edge_ip}:9100)\nWAITING")
+            self.lap3_badge.setStyleSheet("background-color: #13203b; border: 1px solid #334155; color: #94a3b8; border-radius: 6px; padding: 8px; font-weight: bold;")
+
+        if not data:
             self._active_faults = set()
             self._update_fault_button_styles(False)
-            if not self.start_btn.isEnabled():
-                return
-            self._set_status_banner("STATUS: STOPPED (Click START to configure 192.168.1.20 & launch)", False)
+            self.lap2_badge.setText(f"Laptop 2 Controller ({self._ctrl_ip}:9100)\nSTOPPED")
+            self.lap2_badge.setStyleSheet("background-color: #13203b; border: 1px solid #334155; color: #94a3b8; border-radius: 6px; padding: 8px; font-weight: bold;")
+            if self.start_btn.isEnabled():
+                self._set_status_banner(f"STATUS: STOPPED (Click START to configure {self._ctrl_ip} & launch)", False)
             return
 
         active = set(data.get("active_faults") or [])
         self._active_faults = active
         self._update_fault_button_styles(True)
 
+        self.lap2_badge.setText(f"Laptop 2 Controller ({self._ctrl_ip}:9100)\nRUNNING ({len(active)} FAULT)")
+        self.lap2_badge.setStyleSheet(
+            f"background-color: {'#991b1b' if active else '#064e3b'}; border: 1px solid {'#f87171' if active else '#10b981'}; color: #fff; border-radius: 6px; padding: 8px; font-weight: bold;"
+        )
+
         if active:
             self._set_status_banner(f"STATUS: RUNNING — ACTIVE FAULT(S): {', '.join(sorted(active))}", True)
         else:
-            self._set_status_banner("STATUS: RUNNING & HEALTHY on 192.168.1.20:9100", True)
+            self._set_status_banner(f"STATUS: RUNNING & HEALTHY on {self._ctrl_ip}:9100", True)
 
         self.telem_label.setText(
             f"IP: {data.get('controller_ip')} | "
