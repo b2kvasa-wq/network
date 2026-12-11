@@ -166,3 +166,9 @@ Implemented in `laptop1_brain_app/src/rag_engine.py` (`HybridRAGEngine`):
   and added Figma-style free Pan & cursor-anchored Mouse-Wheel Zoom (`0.4x-2.8x` + `-/100%/+/Fit`)
   with infinite dot-grid scaling across all 3 apps (`controller_app.py`, `index.html`,
   `brain_desktop_app.py`, `edge_desktop_app.py`).
+- [2026-12-12 Pure Blind Wire Detection] Removed `active_faults` completely from
+  `AlarmCorrelationEngine._detect_primary_fault` in `laptop1_brain_app/src/correlator.py`
+  so Laptop 1 (Brain) diagnoses ALL 9 faults strictly from real wire probes & raw OS
+  metrics (`ip_forward`, `wifi_mtu`, `dummy_state`, `tc_qdisc`, `dhcp_pool_free`), plus
+  added a 2-poll healthy-streak debounce in `poller.py` and blind-detection tests in
+  `test_brain.py`.

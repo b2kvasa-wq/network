@@ -77,6 +77,31 @@ def test_correlator_separates_primary_and_secondary() -> None:
     assert corr["blast_radius_pct"] == 100
 
 
+def test_correlator_blind_wire_detection_without_active_faults() -> None:
+    base_ctrl = {"ip_forward": 1, "wifi_mtu": 1500, "dummy_state": "UP", "dhcp_pool_free": 50, "tc_qdisc": "", "active_faults": []}
+
+    # MTU mismatch purely from DF-1472 probe failure
+    mtu = correlate_network_state(
+        {"ctrl_agent_ok": True, "ctrl_icmp_ok": True, "edge_icmp_ok": True, "edge_df_1472_ok": False, "ctrl_telecom_ok": True, "dns_ok": True, "edge_loss_pct": 0.0, "edge_rtt_ms": 4.0},
+        base_ctrl, None,
+    )
+    assert mtu["primary_alarm"] == "CFG-MTU-MISMATCH-010"
+
+    # Congestion purely from combined RTT + loss wire signature
+    cong = correlate_network_state(
+        {"ctrl_agent_ok": True, "ctrl_icmp_ok": True, "edge_icmp_ok": True, "edge_df_1472_ok": True, "ctrl_telecom_ok": True, "dns_ok": True, "edge_loss_pct": 12.0, "edge_rtt_ms": 220.0},
+        base_ctrl, None,
+    )
+    assert cong["primary_alarm"] == "CONG-Q-004"
+
+    # DNS failure purely from UDP 53 timeout while IP pings pass
+    dns = correlate_network_state(
+        {"ctrl_agent_ok": True, "ctrl_icmp_ok": True, "edge_icmp_ok": True, "edge_df_1472_ok": True, "ctrl_telecom_ok": True, "dns_ok": False, "edge_loss_pct": 0.0, "edge_rtt_ms": 3.0},
+        base_ctrl, None,
+    )
+    assert dns["primary_alarm"] == "DNS-TIMEOUT-005"
+
+
 def test_database_and_server_endpoints(tmp_path: Path) -> None:
     settings = _make_settings(tmp_path)
     db = NOCDatabase(settings.DB_PATH)

@@ -161,6 +161,7 @@ class NetworkPoller:
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._cli_history_context: str = ""
+        self._healthy_streak: int = 0
         self._telemetry_history: deque[dict[str, Any]] = deque(maxlen=30)
         self._snapshot: dict[str, Any] = {
             "timestamp": None,
@@ -207,6 +208,7 @@ class NetworkPoller:
         active_ticket: dict[str, Any] | None = None
 
         if not correlation["healthy"] and correlation["primary_alarm"]:
+            self._healthy_streak = 0
             code = correlation["primary_alarm"]
             with self._lock:
                 cli_ctx = self._cli_history_context
@@ -229,8 +231,10 @@ class NetworkPoller:
                 citations=rag_diag["citations"],
             )
         else:
-            self._db.resolve_active_tickets(resolution_mode="EXTERNAL_RECOVERY")
-            self.clear_cli_context()
+            self._healthy_streak += 1
+            if self._healthy_streak >= 2:
+                self._db.resolve_active_tickets(resolution_mode="EXTERNAL_RECOVERY")
+                self.clear_cli_context()
 
         with self._lock:
             self._telemetry_history.append(

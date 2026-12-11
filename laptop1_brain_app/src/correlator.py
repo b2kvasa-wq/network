@@ -8,7 +8,7 @@ from src.config import X733_METADATA
 
 
 class AlarmCorrelationEngine:
-    """Separates primary root-cause faults on System 2 from downstream System 3 symptoms."""
+    """Blindly infers primary root-cause faults on System 2 from live wire & OS state."""
 
     _DOWNSTREAM_IMPACT_CODES: frozenset[str] = frozenset(
         {
@@ -22,7 +22,11 @@ class AlarmCorrelationEngine:
         }
     )
 
-    def __init__(self, controller_label: str = "CoreRouter-B (192.168.1.20)", edge_label: str = "EdgeRouter-D / Tower-402 (192.168.1.30)") -> None:
+    def __init__(
+        self,
+        controller_label: str = "CoreRouter-B (192.168.1.20)",
+        edge_label: str = "EdgeRouter-D / Tower-402 (192.168.1.30)",
+    ) -> None:
         self._controller_label = controller_label
         self._edge_label = edge_label
 
@@ -43,6 +47,7 @@ class AlarmCorrelationEngine:
         probe: dict[str, Any],
         ctrl_health: dict[str, Any] | None,
     ) -> tuple[str | None, list[str]]:
+        """Diagnose purely from real wire probes and raw OS metrics (never reads active_faults)."""
         ctrl_reachable = bool(probe.get("ctrl_agent_ok", False))
         ctrl_icmp = bool(probe.get("ctrl_icmp_ok", False))
         edge_icmp = bool(probe.get("edge_icmp_ok", False))
@@ -53,32 +58,51 @@ class AlarmCorrelationEngine:
         dns_ok = bool(probe.get("dns_ok", True))
 
         if ctrl_reachable and ctrl_health is not None:
-            ctrl_active = list(ctrl_health.get("active_faults") or [])
+            tc_qdisc = str(ctrl_health.get("tc_qdisc") or "").lower()
+            wifi_mtu = ctrl_health.get("wifi_mtu")
+
             if ctrl_health.get("ip_forward") == 0:
-                return "BGP-ROUTE-FLAP-007", ["Hop 1 reachable, net.ipv4.ip_forward=0 on CoreRouter-B"]
-            if ctrl_health.get("wifi_mtu") is not None and int(ctrl_health["wifi_mtu"]) < 1500:
-                return "CFG-MTU-MISMATCH-010", [f"CoreRouter-B MTU={ctrl_health['wifi_mtu']} (<1500) and DF-1472 probe={df_1472_ok}"]
-            if ctrl_health.get("dummy_state") == "DOWN" or not ctrl_telecom_ok:
-                return "IF-ADMIN-DOWN-009", ["Virtual interface telecom0 DOWN / port 8080 Connection Refused"]
+                return "BGP-ROUTE-FLAP-007", ["Hop 1 reachable, kernel net.ipv4.ip_forward=0 on CoreRouter-B"]
+
+            if (wifi_mtu is not None and int(wifi_mtu) < 1500) or (edge_icmp and not df_1472_ok):
+                return "CFG-MTU-MISMATCH-010", [
+                    f"1472B DF probe={'PASS' if df_1472_ok else 'FAIL'} while small pings pass (MTU={wifi_mtu})"
+                ]
+
+            if ctrl_health.get("dummy_state") == "DOWN" or (ctrl_icmp and not ctrl_telecom_ok):
+                return "IF-ADMIN-DOWN-009", ["Virtual interface telecom0 DOWN / TCP port 8080 Connection Refused"]
+
             if ctrl_health.get("dhcp_pool_free", 50) == 0:
-                return "DHCP-EXHAUST-006", ["CoreRouter-B DHCP lease pool exhausted (0 free)"]
-            if not dns_ok or "DNS-TIMEOUT-005" in ctrl_active:
-                return "DNS-TIMEOUT-005", ["DNS UDP port 53 lookup timed out while IP pings passed"]
-            if "CONG-Q-004" in ctrl_active:
-                return "CONG-Q-004", ["Bandwidth rate-limit + jitter + loss detected on CoreRouter-B queue"]
-            if "LAT-HIGH-003" in ctrl_active or (edge_rtt is not None and edge_rtt >= 300.0 and edge_loss < 15.0):
+                return "DHCP-EXHAUST-006", ["DHCP lease pool exhausted (0 free) and UDP 67:68 blocked"]
+
+            if edge_icmp and not dns_ok:
+                return "DNS-TIMEOUT-005", ["DNS UDP port 53 lookup timed out while Layer 3 ICMP pings passed"]
+
+            if ("rate " in tc_qdisc) or (edge_rtt is not None and edge_rtt >= 150.0 and edge_loss >= 5.0):
+                return "CONG-Q-004", [
+                    f"Bandwidth saturation + combined delay ({edge_rtt} ms) & loss ({edge_loss:.1f}%)"
+                ]
+
+            if (edge_rtt is not None and edge_rtt >= 300.0 and edge_loss < 15.0) or (
+                "delay " in tc_qdisc and "loss " not in tc_qdisc and "rate " not in tc_qdisc
+            ):
                 return "LAT-HIGH-003", [f"End-to-end RTT spiked to {edge_rtt} ms (> 300 ms SLA)"]
-            if "PKT-DROP-002" in ctrl_active or (15.0 <= edge_loss < 99.0):
-                return "PKT-DROP-002", [f"Live ICMP packet loss to Edge Target is {edge_loss:.1f}%"]
-            if "LINK-DOWN-001" in ctrl_active or (ctrl_icmp and not edge_icmp):
-                return "LINK-DOWN-001", ["CoreRouter-B alive on port 9100 while Edge Target transit traffic is 100% dropped"]
+
+            if (15.0 <= edge_loss < 99.0) or ("loss " in tc_qdisc and "rate " not in tc_qdisc):
+                return "PKT-DROP-002", [f"Live ICMP packet loss to Edge Target measured at {edge_loss:.1f}%"]
+
+            if ctrl_icmp and not edge_icmp:
+                return "LINK-DOWN-001", ["CoreRouter-B reachable on :9100 while transit traffic to Edge drops 100%"]
+
             return None, []
 
         # Fallback if System 2 control agent itself isn't reachable
-        if ctrl_icmp and not df_1472_ok and edge_icmp:
+        if ctrl_icmp and edge_icmp and not df_1472_ok:
             return "CFG-MTU-MISMATCH-010", ["Small pings pass while 1472-byte DF probe fails"]
         if ctrl_icmp and not edge_icmp:
             return "LINK-DOWN-001", ["Hop 1 reachable, Hop 2 unreachable"]
+        if edge_rtt is not None and edge_rtt >= 150.0 and edge_loss >= 5.0:
+            return "CONG-Q-004", [f"Combined Edge RTT {edge_rtt} ms and loss {edge_loss:.1f}%"]
         if edge_loss >= 15.0:
             return "PKT-DROP-002", [f"Edge packet loss {edge_loss:.1f}%"]
         if edge_rtt is not None and edge_rtt >= 300.0:
