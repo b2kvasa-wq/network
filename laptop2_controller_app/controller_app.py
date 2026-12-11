@@ -14,7 +14,19 @@ from pathlib import Path
 from typing import Any
 
 from PyQt6.QtCore import QPointF, QRectF, Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QBrush, QCloseEvent, QColor, QFont, QMouseEvent, QPainter, QPen, QPolygonF, QWheelEvent
+from PyQt6.QtGui import (
+    QBrush,
+    QCloseEvent,
+    QColor,
+    QFont,
+    QKeySequence,
+    QMouseEvent,
+    QPainter,
+    QPen,
+    QPolygonF,
+    QShortcut,
+    QWheelEvent,
+)
 from PyQt6.QtWidgets import (
     QApplication,
     QComboBox,
@@ -392,27 +404,28 @@ class TopologyCanvas(QWidget):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         w, h = self.width(), self.height()
 
-        bg = QColor("#0b1324") if self._dark else QColor("#f8fafc")
-        dot_col = QColor("#1e293b") if self._dark else QColor("#cbd5e1")
+        bg = QColor("#0b1324") if self._dark else QColor("#ffffff")
+        grid_col = QColor("#162238") if self._dark else QColor("#e2e8f0")
         line_col = QColor("#38bdf8") if self._dark else QColor("#1e3a8a")
         text_col = QColor("#e2e8f0") if self._dark else QColor("#0f172a")
         muted_col = QColor("#94a3b8") if self._dark else QColor("#475569")
-        card_bg = QColor("#13203b") if self._dark else QColor("#ffffff")
+        card_bg = QColor("#13203b") if self._dark else QColor("#f8fafc")
+        shade_col = QColor("#1e293b") if self._dark else QColor("#dbeafe")
 
         p.fillRect(0, 0, w, h, bg)
 
-        # Infinite pan-and-zoom dot grid (Figma virtual space feel)
-        step = max(10.0, 22.0 * self._zoom)
-        ox = (w * 0.5 + self._pan.x()) % step
-        oy = (h * 0.5 + self._pan.y()) % step
-        p.setPen(QPen(dot_col, max(1.0, 1.4 * min(1.4, self._zoom))))
-        gx = ox
-        while gx < w:
-            gy = oy
-            while gy < h:
-                p.drawPoint(QPointF(gx, gy))
-                gy += step
-            gx += step
+        # 2:1 Isometric diamond blueprint grid (scales & pans with Figma camera)
+        iso_step = max(22.0, 44.0 * self._zoom)
+        p.setPen(QPen(grid_col, 1.0))
+        cx0 = w * 0.5 + self._pan.x()
+        cy0 = h * 0.5 + self._pan.y()
+        span = w + h * 2.0
+        n_lines = int(span / iso_step) + 4
+        for idx in range(-n_lines, n_lines + 1):
+            off = idx * iso_step
+            # Diagonal +26.5 deg (slope +0.5) and -26.5 deg (slope -0.5)
+            p.drawLine(QPointF(cx0 - span, cy0 + off - span * 0.5), QPointF(cx0 + span, cy0 + off + span * 0.5))
+            p.drawLine(QPointF(cx0 - span, cy0 + off + span * 0.5), QPointF(cx0 + span, cy0 + off - span * 0.5))
 
         # Live workflow status ribbon pinned cleanly at top-left
         running = self._ctrl_up
@@ -441,115 +454,149 @@ class TopologyCanvas(QWidget):
 
         # Apply Figma world transform centered in canvas
         p.save()
-        p.translate(w * 0.5 + self._pan.x(), h * 0.5 + self._pan.y())
+        p.translate(cx0, cy0)
         p.scale(self._zoom, self._zoom)
         p.translate(-w * 0.5, -h * 0.5)
 
         if self._view_mode == "SEQUENCE":
             self._paint_sequence(p, w, h, line_col, text_col, muted_col, card_bg)
         else:
-            self._paint_network(p, w, h, line_col, text_col, muted_col, card_bg)
+            self._paint_network(p, w, h, line_col, text_col, muted_col, card_bg, shade_col)
 
         p.restore()
 
-    def _draw_dashed_box(
+    @staticmethod
+    def _draw_arrow_head(p: QPainter, tip: QPointF, dx: float, dy: float, col: QColor) -> None:
+        length = max(1e-6, (dx * dx + dy * dy) ** 0.5)
+        ux, uy = dx / length, dy / length
+        nx, ny = -uy, ux
+        base = QPointF(tip.x() - ux * 8.0, tip.y() - uy * 8.0)
+        tri = QPolygonF([
+            tip,
+            QPointF(base.x() + nx * 4.0, base.y() + ny * 4.0),
+            QPointF(base.x() - nx * 4.0, base.y() - ny * 4.0),
+        ])
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QBrush(col))
+        p.drawPolygon(tri)
+
+    def _draw_bidirectional_flow(
         self,
         p: QPainter,
-        rect: QRectF,
-        border_col: QColor,
-        title: str,
-        sub_txt: str,
-        is_error: bool,
-        text_col: QColor,
-        muted_col: QColor,
-    ) -> None:
-        pen = QPen(border_col, 1.4, Qt.PenStyle.CustomDashLine)
-        pen.setDashPattern([5, 4])
-        p.setPen(pen)
-        p.setBrush(Qt.BrushStyle.NoBrush)
-        p.drawRoundedRect(rect, 7, 7)
-
-        p.setPen(text_col)
-        p.setFont(QFont("Noto Sans", 8, QFont.Weight.Bold))
-        p.drawText(QRectF(rect.x() + 2, rect.bottom() - 31, rect.width() - 4, 15), Qt.AlignmentFlag.AlignCenter, title)
-        p.setPen(QColor("#dc2626") if is_error else muted_col)
-        p.setFont(QFont("monospace", 7, QFont.Weight.Bold if is_error else QFont.Weight.Normal))
-        p.drawText(QRectF(rect.x() + 2, rect.bottom() - 16, rect.width() - 4, 14), Qt.AlignmentFlag.AlignCenter, sub_txt)
-
-    def _draw_marching_link(
-        self,
-        p: QPainter,
-        p1: QPointF,
-        p2: QPointF,
-        col: QColor,
+        a: QPointF,
+        b: QPointF,
+        fwd_col: QColor,
+        rev_col: QColor,
         animating: bool,
-        pkt_col: QColor | None = None,
-        bidirectional: bool = False,
+        pkt_fwd: QColor,
+        pkt_rev: QColor,
         drop_mid: bool = False,
     ) -> None:
-        pen = QPen(col, 2.2, Qt.PenStyle.CustomDashLine)
-        pen.setDashPattern([6, 5])
-        if animating:
-            pen.setDashOffset(self._dash_offset)
-        p.setPen(pen)
-        p.drawLine(p1, p2)
+        dx, dy = b.x() - a.x(), b.y() - a.y()
+        length = max(1e-6, (dx * dx + dy * dy) ** 0.5)
+        nx, ny = (-dy / length) * 7.0, (dx / length) * 7.0
 
-        if not animating or pkt_col is None:
+        # Parallel forward & return dashed paths
+        f1, f2 = QPointF(a.x() + nx, a.y() + ny), QPointF(b.x() + nx, b.y() + ny)
+        r1, r2 = QPointF(b.x() - nx, b.y() - ny), QPointF(a.x() - nx, a.y() - ny)
+
+        for p_start, p_end, col, sign in ((f1, f2, fwd_col, 1.0), (r1, r2, rev_col, 1.0)):
+            pen = QPen(col, 1.8, Qt.PenStyle.CustomDashLine)
+            pen.setDashPattern([6, 5])
+            if animating:
+                pen.setDashOffset(self._dash_offset * sign)
+            p.setPen(pen)
+            p.drawLine(p_start, p_end)
+            self._draw_arrow_head(p, p_end, p_end.x() - p_start.x(), p_end.y() - p_start.y(), col)
+
+        if not animating:
             return
 
-        if drop_mid and self._phase > 0.50:
-            dx = p1.x() + 0.50 * (p2.x() - p1.x())
-            dy = p1.y() + 0.50 * (p2.y() - p1.y()) + (self._phase - 0.50) * 44
+        if drop_mid and self._phase > 0.52:
+            mx = f1.x() + 0.52 * (f2.x() - f1.x())
+            my = f1.y() + 0.52 * (f2.y() - f1.y()) + (self._phase - 0.52) * 42
             p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QBrush(QColor("#ef4444")))
-            p.drawEllipse(QPointF(dx, dy), 5, 5)
-            return
+            p.setBrush(QBrush(QColor("#dc2626")))
+            p.drawEllipse(QPointF(mx, my), 4.8, 4.8)
+        else:
+            fx = f1.x() + self._phase * (f2.x() - f1.x())
+            fy = f1.y() + self._phase * (f2.y() - f1.y())
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QBrush(pkt_fwd))
+            p.drawEllipse(QPointF(fx, fy), 4.8, 4.8)
 
-        px = p1.x() + self._phase * (p2.x() - p1.x())
-        py = p1.y() + self._phase * (p2.y() - p1.y())
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QBrush(pkt_col))
-        p.drawEllipse(QPointF(px, py), 5, 5)
+            rx = r1.x() + self._phase * (r2.x() - r1.x())
+            ry = r1.y() + self._phase * (r2.y() - r1.y())
+            p.setBrush(QBrush(pkt_rev))
+            p.drawEllipse(QPointF(rx, ry), 4.4, 4.4)
 
-        if bidirectional:
-            rev_t = (1.0 - self._phase)
-            rx = p1.x() + rev_t * (p2.x() - p1.x())
-            ry = p1.y() + rev_t * (p2.y() - p1.y())
-            p.setBrush(QBrush(QColor("#10b981")))
-            p.drawEllipse(QPointF(rx, ry), 4, 4)
-
-    def _draw_iso_laptop(self, p: QPainter, cx: float, cy: float, stroke: QColor, fill: QColor, up: bool) -> None:
-        p.setPen(QPen(stroke, 1.7))
+    def _draw_blueprint_laptop(self, p: QPainter, cx: float, cy: float, stroke: QColor, fill: QColor, shade: QColor, up: bool) -> None:
+        # Detailed isometric laptop matching reference blueprint style
+        p.setPen(QPen(stroke, 2.0))
         p.setBrush(QBrush(fill))
-        p.drawPolygon(QPolygonF([QPointF(cx - 28, cy + 5), QPointF(cx + 5, cy - 8), QPointF(cx + 30, cy + 3), QPointF(cx - 4, cy + 16)]))
-        p.drawPolygon(QPolygonF([QPointF(cx - 25, cy + 3), QPointF(cx - 25, cy - 22), QPointF(cx + 7, cy - 35), QPointF(cx + 7, cy - 10)]))
+        base = QPolygonF([QPointF(cx - 46, cy + 12), QPointF(cx + 6, cy - 12), QPointF(cx + 50, cy + 10), QPointF(cx - 2, cy + 34)])
+        p.drawPolygon(base)
+        p.setBrush(QBrush(shade))
+        screen_outer = QPolygonF([QPointF(cx - 42, cy + 8), QPointF(cx - 42, cy - 38), QPointF(cx + 8, cy - 60), QPointF(cx + 8, cy - 14)])
+        p.drawPolygon(screen_outer)
+        p.setBrush(QBrush(fill))
+        screen_inner = QPolygonF([QPointF(cx - 37, cy + 2), QPointF(cx - 37, cy - 32), QPointF(cx + 3, cy - 50), QPointF(cx + 3, cy - 16)])
+        p.drawPolygon(screen_inner)
+        # Keyboard lines & status dot
+        p.setPen(QPen(stroke, 1.1))
+        for k in range(3):
+            p.drawLine(QPointF(cx - 24 + k * 9, cy + 12 - k * 3), QPointF(cx + 12 + k * 9, cy + 26 - k * 3))
+        p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QBrush(QColor("#10b981") if up else QColor("#94a3b8")))
+        p.drawEllipse(QPointF(cx + 18, cy - 48), 5, 5)
+
+    def _draw_blueprint_router(self, p: QPainter, cx: float, cy: float, stroke: QColor, fill: QColor, shade: QColor) -> None:
+        # Detailed isometric router with antenna & LEDs
+        p.setPen(QPen(stroke, 2.1))
+        p.setBrush(QBrush(fill))
+        top = QPolygonF([QPointF(cx - 44, cy - 6), QPointF(cx, cy - 26), QPointF(cx + 44, cy - 6), QPointF(cx, cy + 14)])
+        p.drawPolygon(top)
+        p.setBrush(QBrush(shade))
+        left_face = QPolygonF([QPointF(cx - 44, cy - 6), QPointF(cx, cy + 14), QPointF(cx, cy + 32), QPointF(cx - 44, cy + 12)])
+        p.drawPolygon(left_face)
+        p.setBrush(QBrush(fill))
+        right_face = QPolygonF([QPointF(cx, cy + 14), QPointF(cx + 44, cy - 6), QPointF(cx + 44, cy + 12), QPointF(cx, cy + 32)])
+        p.drawPolygon(right_face)
+        # Antenna + top ports
+        p.setPen(QPen(stroke, 2.2))
+        p.drawLine(QPointF(cx + 12, cy - 18), QPointF(cx + 12, cy - 48))
+        p.setBrush(QBrush(stroke))
+        p.drawEllipse(QPointF(cx + 12, cy - 50), 3.5, 3.5)
+        p.setPen(QPen(stroke, 1.3))
+        for i in range(4):
+            p.drawRect(QRectF(cx - 18 + i * 7, cy - 10 + i * 3, 4, 2.5))
+
+    def _draw_blueprint_server(self, p: QPainter, cx: float, cy: float, stroke: QColor, fill: QColor, shade: QColor, up: bool) -> None:
+        # Detailed isometric edge tower/server rack
+        p.setPen(QPen(stroke, 2.0))
+        p.setBrush(QBrush(fill))
+        top = QPolygonF([QPointF(cx - 28, cy - 32), QPointF(cx + 6, cy - 48), QPointF(cx + 38, cy - 32), QPointF(cx + 4, cy - 16)])
+        p.drawPolygon(top)
+        p.setBrush(QBrush(shade))
+        left_face = QPolygonF([QPointF(cx - 28, cy - 32), QPointF(cx + 4, cy - 16), QPointF(cx + 4, cy + 28), QPointF(cx - 28, cy + 12)])
+        p.drawPolygon(left_face)
+        p.setBrush(QBrush(fill))
+        right_face = QPolygonF([QPointF(cx + 4, cy - 16), QPointF(cx + 38, cy - 32), QPointF(cx + 38, cy + 12), QPointF(cx + 4, cy + 28)])
+        p.drawPolygon(right_face)
+        # Rack bay lines + live LED
+        p.setPen(QPen(stroke, 1.2))
+        for r in range(3):
+            y_off = r * 11
+            p.drawLine(QPointF(cx - 22, cy - 20 + y_off), QPointF(cx - 2, cy - 10 + y_off))
         p.setPen(Qt.PenStyle.NoPen)
-        p.drawEllipse(QPointF(cx + 24, cy - 26), 4, 4)
-
-    def _draw_iso_router(self, p: QPainter, cx: float, cy: float, stroke: QColor, fill: QColor) -> None:
-        p.setPen(QPen(stroke, 1.9))
-        p.setBrush(QBrush(fill))
-        p.drawPolygon(QPolygonF([QPointF(cx - 30, cy - 4), QPointF(cx, cy - 18), QPointF(cx + 30, cy - 4), QPointF(cx, cy + 10)]))
-        p.drawPolygon(QPolygonF([QPointF(cx - 30, cy - 4), QPointF(cx, cy + 10), QPointF(cx + 30, cy - 4), QPointF(cx + 30, cy + 9), QPointF(cx, cy + 23), QPointF(cx - 30, cy + 9)]))
-        p.drawLine(QPointF(cx + 8, cy - 12), QPointF(cx + 8, cy - 30))
-        p.drawEllipse(QPointF(cx + 8, cy - 32), 2.8, 2.8)
-
-    def _draw_iso_server(self, p: QPainter, cx: float, cy: float, stroke: QColor, fill: QColor, up: bool) -> None:
-        p.setPen(QPen(stroke, 1.6))
-        p.setBrush(QBrush(fill))
-        p.drawPolygon(QPolygonF([QPointF(cx - 16, cy - 16), QPointF(cx + 4, cy - 24), QPointF(cx + 20, cy - 16), QPointF(cx, cy - 8)]))
-        p.drawPolygon(QPolygonF([QPointF(cx - 16, cy - 16), QPointF(cx, cy - 8), QPointF(cx, cy + 14), QPointF(cx - 16, cy + 6)]))
-        p.drawPolygon(QPolygonF([QPointF(cx, cy - 8), QPointF(cx + 20, cy - 16), QPointF(cx + 20, cy + 6), QPointF(cx, cy + 14)]))
         p.setBrush(QBrush(QColor("#10b981") if up else QColor("#94a3b8")))
-        p.setPen(Qt.PenStyle.NoPen)
-        p.drawEllipse(QPointF(cx + 24, cy - 22), 4, 4)
+        p.drawEllipse(QPointF(cx + 44, cy - 38), 5, 5)
 
-    def _paint_network(self, p: QPainter, w: int, h: int, line_col: QColor, text_col: QColor, muted_col: QColor, card_bg: QColor) -> None:
-        # Show ONLY the 3 real existing laptops in the network
-        c1 = QPointF(w * 0.16, h * 0.54)     # Laptop 1: Brain NOC
-        c2 = QPointF(w * 0.49, h * 0.44)     # Laptop 2: Error Controller (Transit Router)
-        c3 = QPointF(w * 0.82, h * 0.54)     # Laptop 3: Edge Target (Tower #402)
+    def _paint_network(self, p: QPainter, w: int, h: int, line_col: QColor, text_col: QColor, muted_col: QColor, card_bg: QColor, shade_col: QColor) -> None:
+        # Isometric diagonal layout (NO dashed boxes — clean icons directly on grid!)
+        c1 = QPointF(w * 0.17, h * 0.64)  # Laptop 1: Brain NOC (bottom-left)
+        c2 = QPointF(w * 0.50, h * 0.48)  # Laptop 2: Controller Router (center)
+        c3 = QPointF(w * 0.83, h * 0.34)  # Laptop 3: Edge Tower (top-right)
 
         running = self._ctrl_up
         blocked = bool(self._active_faults & {"LINK-DOWN-001", "BGP-ROUTE-FLAP-007"})
@@ -558,40 +605,69 @@ class TopologyCanvas(QWidget):
         degraded = bool(self._active_faults & {"PKT-DROP-002", "LAT-HIGH-003", "CONG-Q-004", "CFG-MTU-MISMATCH-010", "DNS-TIMEOUT-005", "DHCP-EXHAUST-006", "IF-ADMIN-DOWN-009"})
 
         idle_col = QColor("#94a3b8")
-        hop1_col = (QColor("#059669") if self._ctrl_up else idle_col) if running else idle_col
-        hop2_col = (QColor("#dc2626") if blocked else (QColor("#d97706") if degraded else QColor("#059669"))) if running else idle_col
+        hop1_col = (QColor("#1d4ed8") if self._ctrl_up else idle_col) if running else idle_col
+        hop2_col = (QColor("#dc2626") if blocked else (QColor("#d97706") if degraded else QColor("#1d4ed8"))) if running else idle_col
+        ret_col = (QColor("#059669") if not degraded and not blocked else hop2_col) if running else idle_col
 
-        # Marching dashed links connecting cleanly to dashed box perimeters
-        self._draw_marching_link(p, QPointF(c1.x() + 74, c1.y() - 4), QPointF(c2.x() - 88, c2.y() + 4), hop1_col, running, QColor("#1d4ed8"), bidirectional=not blocked)
-        self._draw_marching_link(p, QPointF(c2.x() + 88, c2.y() + 4), QPointF(c3.x() - 88, c3.y() - 4), hop2_col, running and not blocked, QColor("#d97706") if degraded else QColor("#059669"), bidirectional=(not degraded and not blocked), drop_mid=(pkt_drop or mtu_err))
+        # Parallel bidirectional dashed arrows along the 2:1 isometric diagonal
+        self._draw_bidirectional_flow(
+            p,
+            QPointF(c1.x() + 52, c1.y() - 16),
+            QPointF(c2.x() - 48, c2.y() + 6),
+            hop1_col,
+            QColor("#059669") if running else idle_col,
+            running,
+            QColor("#1d4ed8"),
+            QColor("#059669"),
+        )
+        self._draw_bidirectional_flow(
+            p,
+            QPointF(c2.x() + 48, c2.y() - 8),
+            QPointF(c3.x() - 36, c3.y() + 14),
+            hop2_col,
+            ret_col,
+            running and not blocked,
+            QColor("#d97706") if degraded else QColor("#1d4ed8"),
+            QColor("#059669") if not degraded else QColor("#d97706"),
+            drop_mid=(pkt_drop or mtu_err),
+        )
 
-        # Out-of-Band Control :9100 arc between Brain & Controller
-        oob_col = QColor("#0284c7") if running else idle_col
-        oob_pen = QPen(oob_col, 1.5, Qt.PenStyle.CustomDashLine)
+        # Out-of-Band :9100 management channel indicator
+        oob_pen = QPen(QColor("#0284c7") if running else idle_col, 1.3, Qt.PenStyle.CustomDashLine)
         oob_pen.setDashPattern([4, 4])
         if running:
             oob_pen.setDashOffset(self._dash_offset)
         p.setPen(oob_pen)
         p.setBrush(Qt.BrushStyle.NoBrush)
-        p.drawArc(QRectF(c1.x(), c2.y() - 84, c2.x() - c1.x(), 74), 0, 180 * 16)
+        p.drawArc(QRectF(c1.x() + 10, c2.y() - 84, (c2.x() - c1.x()) - 20, 72), 20 * 16, 140 * 16)
         p.setFont(QFont("monospace", 7, QFont.Weight.Bold))
-        p.drawText(QRectF(c1.x(), c2.y() - 98, c2.x() - c1.x(), 14), Qt.AlignmentFlag.AlignCenter, "OOB Auto-Solve :9100 (EXEMPT)")
+        p.drawText(QRectF(c1.x(), c2.y() - 98, c2.x() - c1.x(), 14), Qt.AlignmentFlag.AlignCenter, "OOB :9100 (EXEMPT)")
 
         if running and blocked:
-            bx, by = (c2.x() + 88 + c3.x() - 88) * 0.5, (c2.y() + c3.y()) * 0.5
+            bx, by = (c2.x() + 48 + c3.x() - 36) * 0.5, (c2.y() + c3.y()) * 0.5
             p.setPen(QPen(QColor("#dc2626"), 3))
             p.drawLine(QPointF(bx - 8, by - 12), QPointF(bx + 8, by + 12))
             p.drawLine(QPointF(bx + 8, by - 12), QPointF(bx - 8, by + 12))
 
-        # Dashed "- - - - -" containers for ONLY the 3 laptops (Original Name + Error Name)
+        # Draw crisp isometric hardware icons
         active_str = ", ".join(sorted(self._active_faults)) if self._active_faults else ""
-        self._draw_dashed_box(p, QRectF(c1.x() - 74, c1.y() - 46, 148, 98), hop1_col, f"Brain ({self._brain_ip})", "CONNECTED" if self._brain_up else ("READY" if running else "STANDBY"), False, text_col, muted_col)
-        self._draw_dashed_box(p, QRectF(c2.x() - 88, c2.y() - 46, 176, 98), QColor("#dc2626") if active_str else hop1_col, f"Controller ({self._ctrl_ip})", f"ERR: {active_str}" if active_str else ("RUNNING" if running else "STOPPED"), bool(active_str), text_col, muted_col)
-        self._draw_dashed_box(p, QRectF(c3.x() - 88, c3.y() - 46, 176, 98), hop2_col, f"Edge Tower ({self._edge_ip})", f"CASCADE: {active_str}" if active_str else ("CONNECTED" if self._edge_up else "STANDBY"), bool(active_str), text_col, muted_col)
+        self._draw_blueprint_laptop(p, c1.x(), c1.y(), line_col, card_bg, shade_col, self._brain_up)
+        self._draw_blueprint_router(p, c2.x(), c2.y(), QColor("#dc2626") if active_str else line_col, card_bg, shade_col)
+        self._draw_blueprint_server(p, c3.x(), c3.y(), hop2_col if running else line_col, card_bg, shade_col, self._edge_up)
 
-        self._draw_iso_laptop(p, c1.x(), c1.y() - 10, line_col, card_bg, self._brain_up)
-        self._draw_iso_router(p, c2.x(), c2.y() - 12, QColor("#dc2626") if active_str else line_col, card_bg)
-        self._draw_iso_server(p, c3.x(), c3.y() - 10, line_col, card_bg, self._edge_up)
+        # Clean labels underneath each node (Original Name + IP + Active Error Name)
+        labels = [
+            (c1.x(), c1.y() + 40, "Laptop 1: Brain NOC", f"{self._brain_ip} • {'CONNECTED' if self._brain_up else ('READY' if running else 'STANDBY')}", False),
+            (c2.x(), c2.y() + 38, "Laptop 2: Controller", f"{self._ctrl_ip} • ERR: {active_str}" if active_str else f"{self._ctrl_ip} • {'RUNNING' if running else 'STOPPED'}", bool(active_str)),
+            (c3.x(), c3.y() + 34, "Laptop 3: Edge Tower", f"{self._edge_ip} • CASCADE: {active_str}" if active_str else f"{self._edge_ip} • {'CONNECTED' if self._edge_up else 'STANDBY'}", bool(active_str)),
+        ]
+        for lx, ly, title, sub, is_err in labels:
+            p.setPen(text_col)
+            p.setFont(QFont("Noto Sans", 9, QFont.Weight.Bold))
+            p.drawText(QRectF(lx - 90, ly, 180, 16), Qt.AlignmentFlag.AlignCenter, title)
+            p.setPen(QColor("#dc2626") if is_err else muted_col)
+            p.setFont(QFont("monospace", 8, QFont.Weight.Bold if is_err else QFont.Weight.Normal))
+            p.drawText(QRectF(lx - 110, ly + 15, 220, 15), Qt.AlignmentFlag.AlignCenter, sub)
 
     def _paint_sequence(self, p: QPainter, w: int, h: int, line_col: QColor, text_col: QColor, muted_col: QColor, card_bg: QColor) -> None:
         lanes = [
@@ -623,7 +699,18 @@ class TopologyCanvas(QWidget):
         for idx, (s_i, d_i, label, col) in enumerate(msgs):
             y = 66 + idx * 42
             sx, dx = lanes[s_i][0], lanes[d_i][0]
-            self._draw_marching_link(p, QPointF(sx, y), QPointF(dx, y), col, running, col)
+            pen = QPen(col, 2.0, Qt.PenStyle.CustomDashLine)
+            pen.setDashPattern([6, 4])
+            if running:
+                pen.setDashOffset(self._dash_offset)
+            p.setPen(pen)
+            p.drawLine(QPointF(sx, y), QPointF(dx, y))
+            self._draw_arrow_head(p, QPointF(dx, y), dx - sx, 0.0, col)
+            if running:
+                px = sx + self._phase * (dx - sx)
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(QBrush(col))
+                p.drawEllipse(QPointF(px, y), 4.5, 4.5)
             p.setPen(text_col)
             p.setFont(QFont("monospace", 8, QFont.Weight.Bold))
             p.drawText(QRectF(min(sx, dx), y - 16, abs(dx - sx), 14), Qt.AlignmentFlag.AlignCenter, label)
@@ -704,9 +791,16 @@ class ControllerMainWindow(QMainWindow):
 
         osi_wrap = QVBoxLayout()
         osi_wrap.setSpacing(2)
+        osi_top_row = QHBoxLayout()
         osi_hdr = QLabel("OSI LAYER")
         osi_hdr.setFont(QFont("monospace", 7, QFont.Weight.Bold))
-        osi_wrap.addWidget(osi_hdr)
+        self.osi_name_lbl = QLabel("DATA LINK")
+        self.osi_name_lbl.setFont(QFont("monospace", 7, QFont.Weight.Bold))
+        self.osi_name_lbl.setStyleSheet("color:#1d4ed8;")
+        osi_top_row.addWidget(osi_hdr)
+        osi_top_row.addStretch()
+        osi_top_row.addWidget(self.osi_name_lbl)
+        osi_wrap.addLayout(osi_top_row)
         osi_row = QHBoxLayout()
         osi_row.setSpacing(3)
         self._osi_btns: dict[int, QPushButton] = {}
@@ -720,11 +814,12 @@ class ControllerMainWindow(QMainWindow):
         top_layout.addLayout(osi_wrap)
 
         self.search_box = QLineEdit()
-        self.search_box.setPlaceholderText("Filter errors (MTU, DNS, 002)...")
+        self.search_box.setPlaceholderText("Filter errors... (Ctrl+K)")
         self.search_box.setClearButtonEnabled(True)
-        self.search_box.setFixedWidth(190)
+        self.search_box.setFixedWidth(195)
         self.search_box.textChanged.connect(self._rebuild_fault_list)
         top_layout.addWidget(self.search_box)
+        QShortcut(QKeySequence("Ctrl+K"), self).activated.connect(self.search_box.setFocus)
 
         top_layout.addStretch()
 
@@ -1147,9 +1242,12 @@ class ControllerMainWindow(QMainWindow):
             self.fault_list_layout.addWidget(card)
 
     def _update_osi_bar(self) -> None:
+        names = {1: "PHYSICAL", 2: "DATA LINK", 3: "NETWORK", 4: "TRANSPORT", 5: "SESSION", 6: "PRESENTATION", 7: "APPLICATION"}
         target_code = next(iter(self._active_faults), self._selected_code)
         osi_num = FAULT_BY_CODE.get(target_code, FAULTS[0])["osi_num"]
         is_fault = bool(self._active_faults)
+        self.osi_name_lbl.setText(names.get(osi_num, ""))
+        self.osi_name_lbl.setStyleSheet(f"color:{'#dc2626' if is_fault else ('#38bdf8' if self._dark else '#1d4ed8')};font-weight:bold;")
         for n, btn in self._osi_btns.items():
             if n == osi_num:
                 col = "#dc2626" if is_fault else "#1d4ed8"

@@ -310,25 +310,57 @@ class EdgeDesktopApp:
             self._pan_y += event.y - self._drag_last[1]
             self._drag_last = (event.x, event.y)
 
+    def _draw_iso_grid(self, c: tk.Canvas, w: int, h: int, color: str) -> None:
+        cell_h = max(12.0, 22.0 * self._zoom)
+        cx0, cy0 = w * 0.5 + self._pan_x, h * 0.5 + self._pan_y
+        b0 = cy0 - 0.5 * cx0
+        min_b, max_b = -0.5 * w - cell_h, h + cell_h
+        k_start, k_end = int((min_b - b0) // cell_h) - 1, int((max_b - b0) // cell_h) + 2
+        for k in range(k_start, k_end):
+            b = b0 + k * cell_h
+            c.create_line(0, b, w, 0.5 * w + b, fill=color, width=1)
+        c0 = cy0 + 0.5 * cx0
+        min_c, max_c = -cell_h, h + 0.5 * w + cell_h
+        k_start, k_end = int((min_c - c0) // cell_h) - 1, int((max_c - c0) // cell_h) + 2
+        for k in range(k_start, k_end):
+            b = c0 + k * cell_h
+            c.create_line(0, b, w, b - 0.5 * w, fill=color, width=1)
+
+    def _draw_bidir_flow(self, c: tk.Canvas, tr, a: tuple[float, float], b: tuple[float, float], col: str, running: bool) -> None:
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        dist = max(1.0, (dx * dx + dy * dy) ** 0.5)
+        ox, oy = -dy / dist * 6.0, dx / dist * 6.0
+        f0, f1 = tr(a[0] + ox, a[1] + oy), tr(b[0] + ox, b[1] + oy)
+        r0, r1 = tr(b[0] - ox, b[1] - oy), tr(a[0] - ox, a[1] - oy)
+        c.create_line(*f0, *f1, fill=col, width=2, dash=(6, 5), dashoffset=self._dash_offset, arrow=tk.LAST, arrowshape=(7, 8, 3))
+        c.create_line(*r0, *r1, fill=col, width=2, dash=(6, 5), dashoffset=self._dash_offset, arrow=tk.LAST, arrowshape=(7, 8, 3))
+        if running:
+            px, py = tr((a[0] + ox) + self._phase * dx, (a[1] + oy) + self._phase * dy)
+            rx, ry = tr((b[0] - ox) - self._phase * dx, (b[1] - oy) - self._phase * dy)
+            c.create_oval(px - 3.5, py - 3.5, px + 3.5, py + 3.5, fill=col, outline="")
+            c.create_oval(rx - 3.5, ry - 3.5, rx + 3.5, ry + 3.5, fill=col, outline="")
+
+    def _poly(self, c: tk.Canvas, tr, cx: float, cy: float, pts: list[tuple[float, float]], fill: str, stroke: str, width: float = 1.6) -> None:
+        flat: list[float] = []
+        for dx, dy in pts:
+            flat.extend(tr(cx + dx, cy + dy))
+        c.create_polygon(*flat, fill=fill, outline=stroke, width=width, joinstyle=tk.ROUND)
+
     def _animate(self) -> None:
         c = self.canvas
         c.delete("all")
         w = max(440, c.winfo_width())
         h = max(200, c.winfo_height())
-        dot_col = "#1e293b" if self._dark else "#cbd5e1"
+        grid_col = "#162238" if self._dark else "#e2e8f0"
         txt_col = "#e2e8f0" if self._dark else "#0f172a"
-        card_bg = "#13203b" if self._dark else "#ffffff"
+        face_bg = "#131c31" if self._dark else "#f8fafc"
+        side_bg = "#1e293b" if self._dark else "#dbeafe"
 
         def tr(px: float, py: float) -> tuple[float, float]:
             return (w * 0.5 + self._pan_x + (px - w * 0.5) * self._zoom,
                     h * 0.5 + self._pan_y + (py - h * 0.5) * self._zoom)
 
-        step = max(10, int(22 * self._zoom))
-        ox = int(w * 0.5 + self._pan_x) % step
-        oy = int(h * 0.5 + self._pan_y) % step
-        for gx in range(ox, w, step):
-            for gy in range(oy, h, step):
-                c.create_oval(gx - 1, gy - 1, gx + 1, gy + 1, fill=dot_col, outline="")
+        self._draw_iso_grid(c, w, h, grid_col)
 
         running = self._mgr.is_running or self._status != "STOPPED"
         if self._playing and running:
@@ -347,33 +379,49 @@ class EdgeDesktopApp:
             lanes = [(w * 0.2, "Edge (.30)"), (w * 0.5, "Controller (.20)"), (w * 0.8, "Brain (.10)")]
             for lx, t in lanes:
                 p0, p1 = tr(lx - 55, 28), tr(lx + 55, 52)
-                c.create_rectangle(*p0, *p1, fill=card_bg, outline="#1d4ed8", width=1.5)
+                c.create_rectangle(*p0, *p1, fill=face_bg, outline="#1d4ed8", width=1.5)
                 c.create_text(*tr(lx, 40), text=t, fill=txt_col, font=("Segoe UI", max(7, int(8 * self._zoom)), "bold"))
                 c.create_line(*tr(lx, 54), *tr(lx, h - 14), fill="#64748b", dash=(5, 4))
-            c.create_line(*tr(lanes[0][0], 95), *tr(lanes[2][0], 95), fill=lcol, width=2, dash=(6, 5), dashoffset=self._dash_offset)
+            c.create_line(*tr(lanes[0][0], 95), *tr(lanes[2][0], 95), fill=lcol, width=2, dash=(6, 5), dashoffset=self._dash_offset, arrow=tk.LAST)
             c.create_text(*tr(w * 0.5, 82), text=f"Upstream Ping ({self._rtt_txt}, Loss {self._loss:.0f}%)", fill=txt_col, font=("Consolas", max(7, int(8 * self._zoom))))
-            c.create_line(*tr(lanes[2][0], 150), *tr(lanes[0][0], 150), fill=lcol, width=2, dash=(6, 5), dashoffset=self._dash_offset)
+            c.create_line(*tr(lanes[2][0], 150), *tr(lanes[0][0], 150), fill=lcol, width=2, dash=(6, 5), dashoffset=self._dash_offset, arrow=tk.LAST)
             c.create_text(*tr(w * 0.5, 137), text=f"Edge Alarm: {self._alarm}", fill=txt_col, font=("Consolas", max(7, int(8 * self._zoom)), "bold"))
         else:
-            y = h * 0.54
-            x1, x2, x3 = w * 0.18, w * 0.50, w * 0.82
-            c.create_line(*tr(x1 + 66, y), *tr(x2 - 66, y), fill=lcol, width=2.5, dash=(6, 5), dashoffset=self._dash_offset)
-            c.create_line(*tr(x2 + 66, y), *tr(x3 - 66, y), fill=lcol, width=2.5, dash=(6, 5), dashoffset=self._dash_offset)
+            p1 = (w * 0.20, h * 0.68)
+            p2 = (w * 0.50, h * 0.49)
+            p3 = (w * 0.80, h * 0.30)
+            active_flow = running and self._status != "DOWN"
+            self._draw_bidir_flow(c, tr, (p1[0] + 28, p1[1] - 10), (p2[0] - 32, p2[1] + 8), lcol, active_flow)
+            self._draw_bidir_flow(c, tr, (p2[0] + 32, p2[1] - 10), (p3[0] - 30, p3[1] + 10), lcol, active_flow)
 
-            if running and self._status != "DOWN":
-                px, py = tr((x1 + 66) + self._phase * ((x3 - 66) - (x1 + 66)), y)
-                c.create_oval(px - 5, py - 5, px + 5, py + 5, fill=lcol, outline="")
+            # Tower #402 (Edge Server Blueprint)
+            self._poly(c, tr, p1[0], p1[1], [(-20, -16), (4, -28), (24, -18), (0, -6)], face_bg, lcol, 1.8)
+            self._poly(c, tr, p1[0], p1[1], [(-20, -16), (0, -6), (0, 20), (-20, 10)], side_bg, lcol, 1.6)
+            self._poly(c, tr, p1[0], p1[1], [(0, -6), (24, -18), (24, 8), (0, 20)], face_bg, lcol, 1.6)
+
+            # Controller (Transit Router Blueprint)
+            c2 = "#1d4ed8" if not self._dark else "#60a5fa"
+            self._poly(c, tr, p2[0], p2[1], [(-28, -4), (0, -18), (28, -4), (0, 10)], face_bg, c2, 1.8)
+            self._poly(c, tr, p2[0], p2[1], [(-28, -4), (0, 10), (0, 22), (-28, 8)], side_bg, c2, 1.6)
+            self._poly(c, tr, p2[0], p2[1], [(0, 10), (28, -4), (28, 8), (0, 22)], face_bg, c2, 1.6)
+            a0, a1 = tr(p2[0] + 13, p2[1] - 11), tr(p2[0] + 13, p2[1] - 30)
+            c.create_line(*a0, *a1, fill=c2, width=2)
+            c.create_oval(a1[0] - 3, a1[1] - 3, a1[0] + 3, a1[1] + 3, fill=face_bg, outline=c2, width=1.5)
+
+            # Brain NOC (Laptop Blueprint)
+            c3 = "#059669" if self._status == "UP" else lcol
+            self._poly(c, tr, p3[0], p3[1], [(-24, 4), (4, -9), (26, 2), (-2, 15)], face_bg, c3, 1.6)
+            self._poly(c, tr, p3[0], p3[1], [(-21, 2), (-21, -20), (7, -33), (7, -11)], face_bg, c3, 1.6)
+            self._poly(c, tr, p3[0], p3[1], [(-17, -1), (-17, -17), (4, -27), (4, -11)], side_bg, c3, 1.0)
 
             edge_sub = f"192.168.1.30 • {self._alarm}" if self._alarm != "NONE" else "192.168.1.30 • HEALTHY"
-            for nx, title, sub, col in (
-                (x1, "Tower #402 (Edge)", edge_sub, lcol),
-                (x2, "Controller (Router)", "192.168.1.20 • TRANSIT", "#1d4ed8"),
-                (x3, "Brain NOC", "192.168.1.10 • POLLER", "#059669" if self._status == "UP" else lcol),
+            for nx, ny, title, sub, col in (
+                (p1[0], p1[1] + 32, "Tower #402 (Edge)", edge_sub, lcol),
+                (p2[0], p2[1] + 34, "Controller (Router)", "192.168.1.20 • TRANSIT", "#64748b"),
+                (p3[0], p3[1] + 29, "Brain NOC", "192.168.1.10 • POLLER", "#64748b" if self._alarm == "NONE" else c3),
             ):
-                p0, p1 = tr(nx - 66, y - 30), tr(nx + 66, y + 30)
-                c.create_rectangle(*p0, *p1, fill=card_bg, outline=col, width=1.8, dash=(5, 4))
-                c.create_text(*tr(nx, y - 8), text=title, fill=txt_col, font=("Segoe UI", max(7, int(8 * self._zoom)), "bold"))
-                c.create_text(*tr(nx, y + 11), text=sub, fill=col if "NONE" not in sub else "#64748b", font=("Consolas", max(6, int(7 * self._zoom))))
+                c.create_text(*tr(nx, ny), text=title, fill=txt_col, font=("Segoe UI", max(7, int(8 * self._zoom)), "bold"))
+                c.create_text(*tr(nx, ny + 12), text=sub, fill=col if "NONE" not in sub else "#64748b", font=("Consolas", max(6, int(7 * self._zoom)), "bold"))
 
         self.root.after(45, self._animate)
 

@@ -172,3 +172,15 @@ Implemented in `laptop1_brain_app/src/rag_engine.py` (`HybridRAGEngine`):
   metrics (`ip_forward`, `wifi_mtu`, `dummy_state`, `tc_qdisc`, `dhcp_pool_free`), plus
   added a 2-poll healthy-streak debounce in `poller.py` and blind-detection tests in
   `test_brain.py`.
+- [2026-12-12 Protocol Explorer Blueprint Canvas] Upgraded ALL THREE apps (`controller_app.py`,
+  `static/index.html`, `brain_desktop_app.py`, `edge_desktop_app.py`) to match the exact
+  Protocol Explorer reference aesthetic:
+  * 2:1 Isometric Diamond Grid (`+26.5°` / `-26.5°` diagonal lines) scaling cleanly with
+    Figma Pan & cursor-anchored Mouse-Wheel Zoom in Light & Dark modes,
+  * Open canvas topology (removed dashed rectangles around nodes) featuring detailed
+    isometric blueprint Laptop, Router (with antenna), and Server Tower icons for ONLY
+    the 3 existing laptops (`Brain .10`, `Controller .20`, `Edge Tower .30`),
+  * Parallel bidirectional marching dashed arrows (`- - - - -`) with arrowheads + moving
+    packet dots between hops,
+  * Dynamic `OSI LAYER <NAME>` indicator above `1 2 3 4 5 6 7` and `Ctrl+K` filter focus.
+  Synced `laptop1_brain_app/lap1.txt` and `laptop3_edge_app/lap3.txt`.

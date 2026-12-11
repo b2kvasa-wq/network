@@ -53,369 +53,6 @@ mkdir C:\edge-target-pc3\tests -Force | Out-Null
 cd C:\edge-target-pc3
 
 @'
-BRAIN_IP=192.168.1.10
-CONTROLLER_IP=192.168.1.20
-EDGE_IP=192.168.1.30
-CONTROL_PORT=9100
-TELECOM_PORT=8080
-DNS_PORT=53
-'@ | Set-Content -Encoding UTF8 config.env
-
-@'
-fastapi>=0.115.0
-uvicorn>=0.30.0
-psutil>=6.0.0
-requests>=2.32.0
-pytest>=8.0.0
-httpx>=0.27.0
-'@ | Set-Content -Encoding UTF8 requirements.txt
-
-@'
-[tool.pytest.ini_options]
-pythonpath = ["."]
-testpaths = ["tests"]
-'@ | Set-Content -Encoding UTF8 pyproject.toml
-
-@'
-"""System 3: OOP Edge Target (Cell Tower #402 / Subscriber Node) on Windows."""
-
-from __future__ import annotations
-
-import os
-import platform
-import re
-import socket
-import socketserver
-import subprocess
-import threading
-from contextlib import asynccontextmanager
-from dataclasses import dataclass
-from datetime import datetime, timezone
-from pathlib import Path
-from typing import Any
-
-import psutil
-from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
-
-
-@dataclass(frozen=True)
-class EdgeConfig:
-    """Typed runtime configuration for System 3 (Edge Target)."""
-
-    brain_ip: str
-    controller_ip: str
-    edge_ip: str
-    control_port: int
-    telecom_port: int
-    dns_port: int
-
-    @classmethod
-    def load(cls, env_path: Path | None = None) -> "EdgeConfig":
-        target = env_path or (Path(__file__).resolve().parent / "config.env")
-        values: dict[str, str] = {}
-        if target.exists():
-            for raw in target.read_text(encoding="utf-8").splitlines():
-                line = raw.strip()
-                if not line or line.startswith("#") or "=" not in line:
-                    continue
-                k, v = line.split("=", 1)
-                values[k.strip()] = v.strip()
-
-        def get(key: str, default: str) -> str:
-            return os.environ.get(key) or values.get(key) or default
-
-        return cls(
-            brain_ip=get("BRAIN_IP", "192.168.1.10"),
-            controller_ip=get("CONTROLLER_IP", "192.168.1.20"),
-            edge_ip=get("EDGE_IP", "192.168.1.30"),
-            control_port=int(get("CONTROL_PORT", "9100")),
-            telecom_port=int(get("TELECOM_PORT", "8080")),
-            dns_port=int(get("DNS_PORT", "53")),
-        )
-
-
-def parse_ping_output(stdout: str, returncode: int) -> tuple[float | None, float]:
-    """Parse Windows or Linux ping output into (avg_rtt_ms, loss_pct)."""
-    loss_win = re.search(r"\((\d+(?:\.\d+)?)%\s+loss\)", stdout, re.IGNORECASE)
-    loss_lin = re.search(r"(\d+(?:\.\d+)?)%\s+packet\s+loss", stdout, re.IGNORECASE)
-    if loss_win:
-        loss_pct = float(loss_win.group(1))
-    elif loss_lin:
-        loss_pct = float(loss_lin.group(1))
-    else:
-        loss_pct = 0.0 if returncode == 0 else 100.0
-
-    rtt_win = re.search(r"Average\s*=\s*(\d+(?:\.\d+)?)\s*ms", stdout, re.IGNORECASE)
-    rtt_lin = re.search(r"rtt\s+min/avg/max/mdev\s*=\s*[\d.]+/([\d.]+)/", stdout, re.IGNORECASE)
-    if rtt_win:
-        rtt_ms = float(rtt_win.group(1))
-    elif rtt_lin:
-        rtt_ms = float(rtt_lin.group(1))
-    else:
-        rtt_ms = None
-    return rtt_ms, loss_pct
-
-
-def classify_edge_state(rtt_ms: float | None, loss_pct: float) -> tuple[str, str]:
-    """Classify downstream edge link health and alarm code."""
-    if loss_pct >= 100.0:
-        return "DOWN", "EDGE-UPSTREAM-TIMEOUT"
-    if loss_pct >= 15.0:
-        return "DEGRADED", "EDGE-PKT-LOSS"
-    if rtt_ms is not None and rtt_ms >= 250.0:
-        return "SLOW", "EDGE-HIGH-LATENCY"
-    return "UP", "NONE"
-
-
-class _ReusableTCPServer(socketserver.ThreadingTCPServer):
-    allow_reuse_address = True
-    daemon_threads = True
-
-
-class _ReusableUDPServer(socketserver.ThreadingUDPServer):
-    allow_reuse_address = True
-    daemon_threads = True
-
-
-class _EdgeTelecomHandler(socketserver.BaseRequestHandler):
-    def handle(self) -> None:
-        try:
-            self.request.sendall(b"EDGE-TOWER-402-OK\n")
-        except OSError:
-            pass
-
-
-def _make_dns_handler(edge_ip: str):
-    class _MiniDNSHandler(socketserver.BaseRequestHandler):
-        def handle(self) -> None:
-            data, sock = self.request
-            if len(data) < 12:
-                return
-            header = data[:2] + b"\x81\x80" + data[4:6] + b"\x00\x01\x00\x00\x00\x00"
-            idx = 12
-            while idx < len(data) and data[idx] != 0:
-                idx += data[idx] + 1
-            question = data[12 : min(idx + 5, len(data))]
-            answer = b"\xc0\x0c\x00\x01\x00\x01\x00\x00\x00\x3c\x00\x04" + socket.inet_aton(edge_ip)
-            try:
-                sock.sendto(header + question + answer, self.client_address)
-            except OSError:
-                pass
-
-    return _MiniDNSHandler
-
-
-class EdgeServiceManager:
-    """Manages lifecycle of Edge TCP (8080) and UDP DNS (53) listeners."""
-
-    def __init__(self, edge_ip: str, telecom_port: int, dns_port: int) -> None:
-        self._edge_ip = edge_ip
-        self._telecom_port = telecom_port
-        self._dns_port = dns_port
-        self._tcp_server: _ReusableTCPServer | None = None
-        self._dns_server: _ReusableUDPServer | None = None
-        self.telecom_port_up = False
-        self.dns_port_up = False
-
-    def start(self) -> None:
-        self._tcp_server = _ReusableTCPServer(("0.0.0.0", self._telecom_port), _EdgeTelecomHandler)
-        threading.Thread(target=self._tcp_server.serve_forever, daemon=True).start()
-        self.telecom_port_up = True
-
-        if self._dns_port > 0:
-            try:
-                self._dns_server = _ReusableUDPServer(("0.0.0.0", self._dns_port), _make_dns_handler(self._edge_ip))
-                threading.Thread(target=self._dns_server.serve_forever, daemon=True).start()
-                self.dns_port_up = True
-            except OSError:
-                self._dns_server = None
-                self.dns_port_up = False
-
-    def stop(self) -> None:
-        if self._tcp_server is not None:
-            self._tcp_server.shutdown()
-            self._tcp_server.server_close()
-            self._tcp_server = None
-            self.telecom_port_up = False
-        if self._dns_server is not None:
-            self._dns_server.shutdown()
-            self._dns_server.server_close()
-            self._dns_server = None
-            self.dns_port_up = False
-
-
-class EdgeProbeMonitor:
-    """Continuously probes upstream Brain IP to capture live cascading degradation."""
-
-    def __init__(self, brain_ip: str, interval_sec: float = 2.0) -> None:
-        self._brain_ip = brain_ip
-        self._interval = interval_sec
-        self._lock = threading.Lock()
-        self._stop = threading.Event()
-        self._thread: threading.Thread | None = None
-        self._state: dict[str, Any] = {
-            "upstream_rtt_ms": None,
-            "upstream_loss_pct": 0.0,
-            "upstream_status": "INITIALIZING",
-            "edge_alarm": "NONE",
-            "last_probe_utc": None,
-        }
-
-    def start(self) -> None:
-        if self._thread is not None and self._thread.is_alive():
-            return
-        self._stop.clear()
-        self._thread = threading.Thread(target=self._loop, name="edge-probe", daemon=True)
-        self._thread.start()
-
-    def stop(self) -> None:
-        self._stop.set()
-        if self._thread is not None and self._thread.is_alive():
-            self._thread.join(timeout=2.5)
-
-    def snapshot(self) -> dict[str, Any]:
-        with self._lock:
-            return dict(self._state)
-
-    def _ping_once(self) -> tuple[float | None, float]:
-        is_win = platform.system().lower().startswith("win")
-        cmd = ["ping", "-n", "4", "-w", "1200", self._brain_ip] if is_win else ["ping", "-c", "4", "-W", "2", self._brain_ip]
-        try:
-            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=8, check=False)
-            return parse_ping_output(proc.stdout or "", proc.returncode)
-        except (OSError, subprocess.SubprocessError):
-            return None, 100.0
-
-    def _loop(self) -> None:
-        while not self._stop.is_set():
-            rtt_ms, loss_pct = self._ping_once()
-            status, alarm = classify_edge_state(rtt_ms, loss_pct)
-            with self._lock:
-                self._state.update(
-                    {
-                        "upstream_rtt_ms": rtt_ms,
-                        "upstream_loss_pct": loss_pct,
-                        "upstream_status": status,
-                        "edge_alarm": alarm,
-                        "last_probe_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-                    }
-                )
-            self._stop.wait(self._interval)
-
-
-class EdgeAgentServer:
-    """Assembles System 3 services, background probe, and FastAPI endpoints."""
-
-    def __init__(
-        self,
-        config: EdgeConfig | None = None,
-        telecom_port: int | None = None,
-        dns_port: int | None = None,
-        enable_background_probe: bool = True,
-    ) -> None:
-        self.cfg = config or EdgeConfig.load()
-        t_port = self.cfg.telecom_port if telecom_port is None else telecom_port
-        d_port = self.cfg.dns_port if dns_port is None else dns_port
-        self.services = EdgeServiceManager(self.cfg.edge_ip, t_port, d_port)
-        self.monitor = EdgeProbeMonitor(self.cfg.brain_ip)
-        self._enable_probe = enable_background_probe
-        self._t_port = t_port
-
-    def build_app(self) -> FastAPI:
-        @asynccontextmanager
-        async def lifespan(_: FastAPI):
-            self.services.start()
-            if self._enable_probe:
-                self.monitor.start()
-            try:
-                yield
-            finally:
-                self.monitor.stop()
-                self.services.stop()
-
-        application = FastAPI(title="Edge Target PC 3 Agent", version="1.1.0", lifespan=lifespan)
-        application.add_middleware(
-            CORSMiddleware,
-            allow_origins=["*"],
-            allow_methods=["*"],
-            allow_headers=["*"],
-        )
-
-        @application.get("/health")
-        @application.get("/metrics")
-        def get_health() -> dict[str, Any]:
-            return {
-                "status": "ok",
-                "node_name": "edge-target-pc3",
-                "node_role": "EdgeRouter-D / Tower-402",
-                "edge_ip": self.cfg.edge_ip,
-                "controller_ip": self.cfg.controller_ip,
-                "brain_ip": self.cfg.brain_ip,
-                "telecom_port": self._t_port,
-                "telecom_port_up": self.services.telecom_port_up,
-                "dns_port_up": self.services.dns_port_up,
-                "cpu_percent": psutil.cpu_percent(interval=None),
-                "memory_percent": psutil.virtual_memory().percent,
-                **self.monitor.snapshot(),
-            }
-
-        return application
-
-
-def create_app(
-    telecom_port: int | None = None,
-    dns_port: int | None = None,
-    enable_background_probe: bool = True,
-) -> FastAPI:
-    return EdgeAgentServer(
-        telecom_port=telecom_port,
-        dns_port=dns_port,
-        enable_background_probe=enable_background_probe,
-    ).build_app()
-
-
-app = create_app()
-'@ | Set-Content -Encoding UTF8 edge_agent.py
-
-@'
-"""Live terminal screen for System 3 (Edge Target) showing cascading faults."""
-
-from __future__ import annotations
-
-import time
-import requests
-
-URL = "http://127.0.0.1:9100/health"
-
-
-def main() -> None:
-    print("=" * 76)
-    print("  SYSTEM 3: EDGE TARGET (Tower #402) — LIVE CASCADING LINK MONITOR")
-    print("=" * 76)
-    while True:
-        try:
-            data = requests.get(URL, timeout=3).json()
-            rtt = data.get("upstream_rtt_ms")
-            rtt_txt = f"{rtt:.0f} ms" if isinstance(rtt, (int, float)) else "TIMEOUT"
-            print(
-                f"[{data.get('last_probe_utc') or '--'}] "
-                f"Path->{data.get('brain_ip')} via {data.get('controller_ip')} | "
-                f"Status: {str(data.get('upstream_status')):<8} | "
-                f"RTT: {rtt_txt:<8} | "
-                f"Loss: {float(data.get('upstream_loss_pct', 0)):>5.1f}% | "
-                f"Alarm: {data.get('edge_alarm')}"
-            )
-        except Exception as exc:
-            print(f"Waiting for edge_agent on :9100 ({exc})")
-        time.sleep(2)
-
-
-if __name__ == "__main__":
-    main()
-'@ | Set-Content -Encoding UTF8 edge_monitor.py
-
-@'
 """Protocol-Explorer-Style Desktop GUI App for Laptop 3 (Edge Target — HP Victus Windows)."""
 
 from __future__ import annotations
@@ -728,25 +365,57 @@ class EdgeDesktopApp:
             self._pan_y += event.y - self._drag_last[1]
             self._drag_last = (event.x, event.y)
 
+    def _draw_iso_grid(self, c: tk.Canvas, w: int, h: int, color: str) -> None:
+        cell_h = max(12.0, 22.0 * self._zoom)
+        cx0, cy0 = w * 0.5 + self._pan_x, h * 0.5 + self._pan_y
+        b0 = cy0 - 0.5 * cx0
+        min_b, max_b = -0.5 * w - cell_h, h + cell_h
+        k_start, k_end = int((min_b - b0) // cell_h) - 1, int((max_b - b0) // cell_h) + 2
+        for k in range(k_start, k_end):
+            b = b0 + k * cell_h
+            c.create_line(0, b, w, 0.5 * w + b, fill=color, width=1)
+        c0 = cy0 + 0.5 * cx0
+        min_c, max_c = -cell_h, h + 0.5 * w + cell_h
+        k_start, k_end = int((min_c - c0) // cell_h) - 1, int((max_c - c0) // cell_h) + 2
+        for k in range(k_start, k_end):
+            b = c0 + k * cell_h
+            c.create_line(0, b, w, b - 0.5 * w, fill=color, width=1)
+
+    def _draw_bidir_flow(self, c: tk.Canvas, tr, a: tuple[float, float], b: tuple[float, float], col: str, running: bool) -> None:
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        dist = max(1.0, (dx * dx + dy * dy) ** 0.5)
+        ox, oy = -dy / dist * 6.0, dx / dist * 6.0
+        f0, f1 = tr(a[0] + ox, a[1] + oy), tr(b[0] + ox, b[1] + oy)
+        r0, r1 = tr(b[0] - ox, b[1] - oy), tr(a[0] - ox, a[1] - oy)
+        c.create_line(*f0, *f1, fill=col, width=2, dash=(6, 5), dashoffset=self._dash_offset, arrow=tk.LAST, arrowshape=(7, 8, 3))
+        c.create_line(*r0, *r1, fill=col, width=2, dash=(6, 5), dashoffset=self._dash_offset, arrow=tk.LAST, arrowshape=(7, 8, 3))
+        if running:
+            px, py = tr((a[0] + ox) + self._phase * dx, (a[1] + oy) + self._phase * dy)
+            rx, ry = tr((b[0] - ox) - self._phase * dx, (b[1] - oy) - self._phase * dy)
+            c.create_oval(px - 3.5, py - 3.5, px + 3.5, py + 3.5, fill=col, outline="")
+            c.create_oval(rx - 3.5, ry - 3.5, rx + 3.5, ry + 3.5, fill=col, outline="")
+
+    def _poly(self, c: tk.Canvas, tr, cx: float, cy: float, pts: list[tuple[float, float]], fill: str, stroke: str, width: float = 1.6) -> None:
+        flat: list[float] = []
+        for dx, dy in pts:
+            flat.extend(tr(cx + dx, cy + dy))
+        c.create_polygon(*flat, fill=fill, outline=stroke, width=width, joinstyle=tk.ROUND)
+
     def _animate(self) -> None:
         c = self.canvas
         c.delete("all")
         w = max(440, c.winfo_width())
         h = max(200, c.winfo_height())
-        dot_col = "#1e293b" if self._dark else "#cbd5e1"
+        grid_col = "#162238" if self._dark else "#e2e8f0"
         txt_col = "#e2e8f0" if self._dark else "#0f172a"
-        card_bg = "#13203b" if self._dark else "#ffffff"
+        face_bg = "#131c31" if self._dark else "#f8fafc"
+        side_bg = "#1e293b" if self._dark else "#dbeafe"
 
         def tr(px: float, py: float) -> tuple[float, float]:
             return (w * 0.5 + self._pan_x + (px - w * 0.5) * self._zoom,
                     h * 0.5 + self._pan_y + (py - h * 0.5) * self._zoom)
 
-        step = max(10, int(22 * self._zoom))
-        ox = int(w * 0.5 + self._pan_x) % step
-        oy = int(h * 0.5 + self._pan_y) % step
-        for gx in range(ox, w, step):
-            for gy in range(oy, h, step):
-                c.create_oval(gx - 1, gy - 1, gx + 1, gy + 1, fill=dot_col, outline="")
+        self._draw_iso_grid(c, w, h, grid_col)
 
         running = self._mgr.is_running or self._status != "STOPPED"
         if self._playing and running:
@@ -765,33 +434,49 @@ class EdgeDesktopApp:
             lanes = [(w * 0.2, "Edge (.30)"), (w * 0.5, "Controller (.20)"), (w * 0.8, "Brain (.10)")]
             for lx, t in lanes:
                 p0, p1 = tr(lx - 55, 28), tr(lx + 55, 52)
-                c.create_rectangle(*p0, *p1, fill=card_bg, outline="#1d4ed8", width=1.5)
+                c.create_rectangle(*p0, *p1, fill=face_bg, outline="#1d4ed8", width=1.5)
                 c.create_text(*tr(lx, 40), text=t, fill=txt_col, font=("Segoe UI", max(7, int(8 * self._zoom)), "bold"))
                 c.create_line(*tr(lx, 54), *tr(lx, h - 14), fill="#64748b", dash=(5, 4))
-            c.create_line(*tr(lanes[0][0], 95), *tr(lanes[2][0], 95), fill=lcol, width=2, dash=(6, 5), dashoffset=self._dash_offset)
+            c.create_line(*tr(lanes[0][0], 95), *tr(lanes[2][0], 95), fill=lcol, width=2, dash=(6, 5), dashoffset=self._dash_offset, arrow=tk.LAST)
             c.create_text(*tr(w * 0.5, 82), text=f"Upstream Ping ({self._rtt_txt}, Loss {self._loss:.0f}%)", fill=txt_col, font=("Consolas", max(7, int(8 * self._zoom))))
-            c.create_line(*tr(lanes[2][0], 150), *tr(lanes[0][0], 150), fill=lcol, width=2, dash=(6, 5), dashoffset=self._dash_offset)
+            c.create_line(*tr(lanes[2][0], 150), *tr(lanes[0][0], 150), fill=lcol, width=2, dash=(6, 5), dashoffset=self._dash_offset, arrow=tk.LAST)
             c.create_text(*tr(w * 0.5, 137), text=f"Edge Alarm: {self._alarm}", fill=txt_col, font=("Consolas", max(7, int(8 * self._zoom)), "bold"))
         else:
-            y = h * 0.54
-            x1, x2, x3 = w * 0.18, w * 0.50, w * 0.82
-            c.create_line(*tr(x1 + 66, y), *tr(x2 - 66, y), fill=lcol, width=2.5, dash=(6, 5), dashoffset=self._dash_offset)
-            c.create_line(*tr(x2 + 66, y), *tr(x3 - 66, y), fill=lcol, width=2.5, dash=(6, 5), dashoffset=self._dash_offset)
+            p1 = (w * 0.20, h * 0.68)
+            p2 = (w * 0.50, h * 0.49)
+            p3 = (w * 0.80, h * 0.30)
+            active_flow = running and self._status != "DOWN"
+            self._draw_bidir_flow(c, tr, (p1[0] + 28, p1[1] - 10), (p2[0] - 32, p2[1] + 8), lcol, active_flow)
+            self._draw_bidir_flow(c, tr, (p2[0] + 32, p2[1] - 10), (p3[0] - 30, p3[1] + 10), lcol, active_flow)
 
-            if running and self._status != "DOWN":
-                px, py = tr((x1 + 66) + self._phase * ((x3 - 66) - (x1 + 66)), y)
-                c.create_oval(px - 5, py - 5, px + 5, py + 5, fill=lcol, outline="")
+            # Tower #402 (Edge Server Blueprint)
+            self._poly(c, tr, p1[0], p1[1], [(-20, -16), (4, -28), (24, -18), (0, -6)], face_bg, lcol, 1.8)
+            self._poly(c, tr, p1[0], p1[1], [(-20, -16), (0, -6), (0, 20), (-20, 10)], side_bg, lcol, 1.6)
+            self._poly(c, tr, p1[0], p1[1], [(0, -6), (24, -18), (24, 8), (0, 20)], face_bg, lcol, 1.6)
+
+            # Controller (Transit Router Blueprint)
+            c2 = "#1d4ed8" if not self._dark else "#60a5fa"
+            self._poly(c, tr, p2[0], p2[1], [(-28, -4), (0, -18), (28, -4), (0, 10)], face_bg, c2, 1.8)
+            self._poly(c, tr, p2[0], p2[1], [(-28, -4), (0, 10), (0, 22), (-28, 8)], side_bg, c2, 1.6)
+            self._poly(c, tr, p2[0], p2[1], [(0, 10), (28, -4), (28, 8), (0, 22)], face_bg, c2, 1.6)
+            a0, a1 = tr(p2[0] + 13, p2[1] - 11), tr(p2[0] + 13, p2[1] - 30)
+            c.create_line(*a0, *a1, fill=c2, width=2)
+            c.create_oval(a1[0] - 3, a1[1] - 3, a1[0] + 3, a1[1] + 3, fill=face_bg, outline=c2, width=1.5)
+
+            # Brain NOC (Laptop Blueprint)
+            c3 = "#059669" if self._status == "UP" else lcol
+            self._poly(c, tr, p3[0], p3[1], [(-24, 4), (4, -9), (26, 2), (-2, 15)], face_bg, c3, 1.6)
+            self._poly(c, tr, p3[0], p3[1], [(-21, 2), (-21, -20), (7, -33), (7, -11)], face_bg, c3, 1.6)
+            self._poly(c, tr, p3[0], p3[1], [(-17, -1), (-17, -17), (4, -27), (4, -11)], side_bg, c3, 1.0)
 
             edge_sub = f"192.168.1.30 • {self._alarm}" if self._alarm != "NONE" else "192.168.1.30 • HEALTHY"
-            for nx, title, sub, col in (
-                (x1, "Tower #402 (Edge)", edge_sub, lcol),
-                (x2, "Controller (Router)", "192.168.1.20 • TRANSIT", "#1d4ed8"),
-                (x3, "Brain NOC", "192.168.1.10 • POLLER", "#059669" if self._status == "UP" else lcol),
+            for nx, ny, title, sub, col in (
+                (p1[0], p1[1] + 32, "Tower #402 (Edge)", edge_sub, lcol),
+                (p2[0], p2[1] + 34, "Controller (Router)", "192.168.1.20 • TRANSIT", "#64748b"),
+                (p3[0], p3[1] + 29, "Brain NOC", "192.168.1.10 • POLLER", "#64748b" if self._alarm == "NONE" else c3),
             ):
-                p0, p1 = tr(nx - 66, y - 30), tr(nx + 66, y + 30)
-                c.create_rectangle(*p0, *p1, fill=card_bg, outline=col, width=1.8, dash=(5, 4))
-                c.create_text(*tr(nx, y - 8), text=title, fill=txt_col, font=("Segoe UI", max(7, int(8 * self._zoom)), "bold"))
-                c.create_text(*tr(nx, y + 11), text=sub, fill=col if "NONE" not in sub else "#64748b", font=("Consolas", max(6, int(7 * self._zoom))))
+                c.create_text(*tr(nx, ny), text=title, fill=txt_col, font=("Segoe UI", max(7, int(8 * self._zoom)), "bold"))
+                c.create_text(*tr(nx, ny + 12), text=sub, fill=col if "NONE" not in sub else "#64748b", font=("Consolas", max(6, int(7 * self._zoom)), "bold"))
 
         self.root.after(45, self._animate)
 

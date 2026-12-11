@@ -18,6 +18,10 @@
       --amber: #d97706;
       --term-bg: #0f172a;
       --term-fg: #a7f3d0;
+      --grid-line: #e2e8f0;
+      --iso-face: #f8fafc;
+      --iso-side: #dbeafe;
+      --iso-stroke: #1e3a8a;
     }
     body.dark {
       --bg: #0b1120;
@@ -32,6 +36,10 @@
       --amber: #f59e0b;
       --term-bg: #070b14;
       --term-fg: #a7f3d0;
+      --grid-line: #162238;
+      --iso-face: #131c31;
+      --iso-side: #1e293b;
+      --iso-stroke: #60a5fa;
     }
     * { box-sizing: border-box; }
     body { margin: 0; font-family: "Segoe UI", system-ui, sans-serif; background: var(--bg); color: var(--text); }
@@ -47,8 +55,22 @@
     .brand h1 { margin: 0; font-size: clamp(0.95rem, 1.2vw, 1.1rem); }
     .brand p { margin: 1px 0 0; font-size: 0.74rem; color: var(--muted); }
     .osi-wrap { display: flex; flex-direction: column; gap: 2px; }
-    .osi-lbl { font-size: 0.64rem; font-weight: 700; color: var(--muted); }
+    .osi-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+    .osi-lbl { font-size: 0.64rem; font-weight: 700; color: var(--muted); letter-spacing: 0.04em; }
+    .osi-name { font-size: 0.66rem; font-weight: 800; color: var(--accent); letter-spacing: 0.05em; }
     .osi-bar { display: flex; gap: 3px; }
+    .search-box {
+      display: flex; align-items: center; gap: 6px; padding: 3px 8px; border-radius: 6px;
+      border: 1px solid var(--border); background: var(--panel-alt);
+    }
+    .search-box input {
+      border: none; outline: none; background: transparent; color: var(--text);
+      font-size: 0.76rem; width: 150px;
+    }
+    .kbd-badge {
+      font-size: 0.64rem; font-family: monospace; font-weight: 700; color: var(--muted);
+      border: 1px solid var(--border); border-radius: 4px; padding: 1px 5px; background: var(--panel);
+    }
     .osi-num {
       width: 22px; height: 22px; border-radius: 4px; display: flex; align-items: center; justify-content: center;
       font-size: 0.74rem; font-weight: 700; background: var(--panel-alt); border: 1px solid var(--border); color: var(--muted); cursor: pointer;
@@ -144,7 +166,10 @@
     </div>
 
     <div class="osi-wrap">
-      <div class="osi-lbl">OSI LAYER</div>
+      <div class="osi-head">
+        <span class="osi-lbl">OSI LAYER</span>
+        <span id="osiNameLbl" class="osi-name">APPLICATION</span>
+      </div>
       <div class="osi-bar" id="osiBar">
         <div class="osi-num" data-l="1" onclick="selectByOsi(1)">1</div>
         <div class="osi-num" data-l="2" onclick="selectByOsi(2)">2</div>
@@ -154,6 +179,12 @@
         <div class="osi-num" data-l="6" onclick="selectByOsi(6)">6</div>
         <div class="osi-num active" data-l="7" onclick="selectByOsi(7)">7</div>
       </div>
+    </div>
+
+    <div class="search-box" title="Focus search (Ctrl+K)">
+      <span style="color:var(--muted);font-size:0.78rem;">🔍</span>
+      <input id="faultSearch" type="text" placeholder="Search alarms..." oninput="renderCatalog()" />
+      <span class="kbd-badge">Ctrl K</span>
     </div>
 
     <div class="hud">
@@ -199,49 +230,85 @@
         <div id="canvasWrap" class="canvas-wrap" style="cursor:grab;">
           <svg id="netSvg" viewBox="0 0 860 250" width="100%" height="100%">
             <defs>
-              <pattern id="dotGrid" width="20" height="20" patternUnits="userSpaceOnUse">
-                <circle cx="3" cy="3" r="1.2" fill="#94a3b8" opacity="0.45"/>
+              <pattern id="isoGrid" width="44" height="22" patternUnits="userSpaceOnUse">
+                <path d="M 22 0 L 44 11 L 22 22 L 0 11 Z" fill="none" stroke="var(--grid-line)" stroke-width="0.9"/>
               </pattern>
+              <marker id="arrOk" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
+                <polygon points="0,0.5 6,3 0,5.5" fill="#059669"/>
+              </marker>
+              <marker id="arrWarn" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
+                <polygon points="0,0.5 6,3 0,5.5" fill="#d97706"/>
+              </marker>
+              <marker id="arrErr" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
+                <polygon points="0,0.5 6,3 0,5.5" fill="#dc2626"/>
+              </marker>
+              <marker id="arrOob" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
+                <polygon points="0,0.5 6,3 0,5.5" fill="#0284c7"/>
+              </marker>
             </defs>
-            <rect width="860" height="250" fill="url(#dotGrid)"/>
+            <rect width="860" height="250" fill="var(--panel)"/>
+            <rect width="860" height="250" fill="url(#isoGrid)"/>
             <g id="netViewport">
-              <!-- Marching Dashed Links -->
-              <line id="link12" class="flow-march" x1="205" y1="142" x2="345" y2="116" stroke="#059669" stroke-width="2.5" stroke-dasharray="6 5"/>
-              <line id="link23" class="flow-march" x1="515" y1="116" x2="650" y2="142" stroke="#059669" stroke-width="2.5" stroke-dasharray="6 5"/>
-              <path class="flow-march" d="M 135 90 Q 280 20 430 62" fill="none" stroke="#0284c7" stroke-width="1.6" stroke-dasharray="4 4"/>
-              <text x="280" y="34" fill="#0284c7" font-size="10" font-family="monospace" font-weight="bold" text-anchor="middle">OOB Auto-Solve (:9100)</text>
+              <!-- Parallel Bidirectional Marching Dashed Arrows (- - - - -) -->
+              <line id="link12" class="flow-march" x1="202" y1="154" x2="386" y2="117" stroke="#059669" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#arrOk)"/>
+              <line id="link12Rev" class="flow-march" x1="389" y1="130" x2="205" y2="167" stroke="#059669" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#arrOk)"/>
 
-              <circle id="pkt12" cx="250" cy="134" r="5" fill="#1d4ed8"/>
-              <circle id="pkt23" cx="560" cy="126" r="5" fill="#059669"/>
-              <line id="dropBarrier" x1="582" y1="112" x2="582" y2="146" stroke="#dc2626" stroke-width="4" visibility="hidden"/>
+              <line id="link23" class="flow-march" x1="472" y1="100" x2="660" y2="62" stroke="#059669" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#arrOk)"/>
+              <line id="link23Rev" class="flow-march" x1="663" y1="75" x2="475" y2="113" stroke="#059669" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#arrOk)"/>
 
-              <!-- Dashed Container Boxes (- - - - -) for ONLY the 3 real laptops -->
-              <rect x="52" y="90" width="154" height="106" rx="8" fill="none" stroke="#1d4ed8" stroke-width="1.5" stroke-dasharray="5 4"/>
-              <text x="129" y="176" fill="var(--text)" font-size="11" font-weight="bold" text-anchor="middle">Laptop 1: Brain NOC</text>
-              <text id="ip1Label" x="129" y="190" fill="var(--muted)" font-size="9.5" font-family="monospace" text-anchor="middle">192.168.1.10 • ACTIVE</text>
+              <path class="flow-march" d="M 155 110 Q 285 32 424 72" fill="none" stroke="#0284c7" stroke-width="1.5" stroke-dasharray="4 4" marker-end="url(#arrOob)"/>
+              <text x="285" y="42" fill="#0284c7" font-size="9.5" font-family="monospace" font-weight="bold" text-anchor="middle">OOB Auto-Solve (:9100)</text>
 
-              <rect id="box2" x="345" y="64" width="170" height="104" rx="8" fill="none" stroke="#059669" stroke-width="1.5" stroke-dasharray="5 4"/>
-              <text x="430" y="148" fill="var(--text)" font-size="11" font-weight="bold" text-anchor="middle">Laptop 2: CoreRouter-B</text>
-              <text id="ip2Label" x="430" y="162" fill="var(--muted)" font-size="9.5" font-family="monospace" text-anchor="middle">192.168.1.20 • HEALTHY</text>
+              <circle id="pkt12" cx="250" cy="144" r="4.2" fill="#1d4ed8"/>
+              <circle id="pkt12Rev" cx="335" cy="141" r="4" fill="#059669"/>
+              <circle id="pkt23" cx="530" cy="88" r="4.2" fill="#059669"/>
+              <circle id="pkt23Rev" cx="595" cy="88" r="4" fill="#059669"/>
+              <line id="dropBarrier" x1="564" y1="68" x2="572" y2="104" stroke="#dc2626" stroke-width="4" visibility="hidden"/>
 
-              <rect id="box3" x="650" y="90" width="158" height="106" rx="8" fill="none" stroke="#059669" stroke-width="1.5" stroke-dasharray="5 4"/>
-              <text x="729" y="176" fill="var(--text)" font-size="11" font-weight="bold" text-anchor="middle">Laptop 3: Edge Tower</text>
-              <text id="ip3Label" x="729" y="190" fill="var(--muted)" font-size="9.5" font-family="monospace" text-anchor="middle">192.168.1.30 • HEALTHY</text>
-
-              <!-- Isometric Icons for the 3 Laptops -->
-              <g transform="translate(129,132)">
-                <polygon points="-32,6 6,-10 34,4 -4,20" fill="var(--panel)" stroke="#1d4ed8" stroke-width="1.8"/>
-                <polygon points="-28,4 -28,-24 8,-38 8,-10" fill="var(--panel)" stroke="#1d4ed8" stroke-width="1.8"/>
+              <!-- Node 1: Laptop 1 (Brain NOC) Isometric Blueprint Laptop — Open on Grid -->
+              <g transform="translate(155,162)">
+                <polygon points="-34,6 6,-14 38,2 -2,22" fill="var(--iso-face)" stroke="var(--iso-stroke)" stroke-width="1.8" stroke-linejoin="round"/>
+                <polygon points="-34,6 -2,22 -2,26 -34,10" fill="var(--iso-side)" stroke="var(--iso-stroke)" stroke-width="1.5" stroke-linejoin="round"/>
+                <polygon points="-2,22 38,2 38,6 -2,26" fill="var(--iso-side)" stroke="var(--iso-stroke)" stroke-width="1.5" stroke-linejoin="round"/>
+                <polygon points="-21,6 2,-5 19,3 -4,14" fill="none" stroke="var(--iso-stroke)" stroke-width="0.9" opacity="0.7"/>
+                <polygon points="0,12 10,7 17,11 7,16" fill="var(--iso-side)" stroke="var(--iso-stroke)" stroke-width="0.9"/>
+                <polygon points="-30,4 -30,-30 10,-49 10,-15" fill="var(--iso-face)" stroke="var(--iso-stroke)" stroke-width="1.8" stroke-linejoin="round"/>
+                <polygon points="-26,0 -26,-25 6,-41 6,-16" fill="var(--iso-side)" stroke="var(--iso-stroke)" stroke-width="1.1"/>
+                <line x1="-22" y1="-21" x2="1" y2="-33" stroke="var(--iso-stroke)" stroke-width="1.4" opacity="0.8"/>
+                <line x1="-22" y1="-15" x2="-3" y2="-25" stroke="var(--iso-stroke)" stroke-width="1.2" opacity="0.6"/>
+                <line x1="-22" y1="-9" x2="2" y2="-21" stroke="var(--iso-stroke)" stroke-width="1.2" opacity="0.6"/>
               </g>
-              <g transform="translate(430,104)">
-                <polygon id="node2Top" points="-34,-4 0,-20 34,-4 0,12" fill="var(--panel)" stroke="#059669" stroke-width="2"/>
-                <polygon id="node2Body" points="-34,-4 0,12 34,-4 34,10 0,26 -34,10" fill="var(--panel)" stroke="#059669" stroke-width="2"/>
+              <text x="155" y="203" fill="var(--text)" font-size="11" font-weight="bold" text-anchor="middle">Laptop 1: Brain NOC</text>
+              <text id="ip1Label" x="155" y="216" fill="var(--muted)" font-size="9.5" font-family="monospace" text-anchor="middle">192.168.1.10 • ACTIVE</text>
+
+              <!-- Node 2: Laptop 2 (Controller / CoreRouter-B) Isometric Blueprint Router — Open on Grid -->
+              <g transform="translate(430,114)">
+                <polygon id="node2Top" points="-36,-6 0,-24 36,-6 0,12" fill="var(--iso-face)" stroke="#059669" stroke-width="1.9" stroke-linejoin="round"/>
+                <polygon id="node2Left" points="-36,-6 0,12 0,28 -36,10" fill="var(--iso-side)" stroke="#059669" stroke-width="1.8" stroke-linejoin="round"/>
+                <polygon id="node2Right" points="0,12 36,-6 36,10 0,28" fill="var(--iso-face)" stroke="#059669" stroke-width="1.8" stroke-linejoin="round"/>
+                <line x1="-18" y1="-6" x2="4" y2="5" stroke="var(--iso-stroke)" stroke-width="2" opacity="0.7"/>
+                <rect x="-26" y="4" width="6" height="5" fill="none" stroke="var(--iso-stroke)" stroke-width="1"/>
+                <circle cx="-12" cy="14" r="3.2" fill="none" stroke="var(--iso-stroke)" stroke-width="1.1"/>
+                <polygon points="8,14 29,4 29,9 8,19" fill="var(--iso-side)" stroke="var(--iso-stroke)" stroke-width="1"/>
+                <line x1="18" y1="-14" x2="18" y2="-40" stroke="#059669" stroke-width="2.4" stroke-linecap="round"/>
+                <circle cx="18" cy="-42" r="3.2" fill="var(--iso-face)" stroke="#059669" stroke-width="1.8"/>
               </g>
-              <g transform="translate(729,130)">
-                <polygon points="-22,-22 4,-32 26,-22 0,-12" fill="var(--panel)" stroke="#059669" stroke-width="1.8"/>
-                <polygon points="-22,-22 0,-12 0,18 -22,8" fill="var(--panel)" stroke="#059669" stroke-width="1.8"/>
-                <polygon points="0,-12 26,-22 26,8 0,18" fill="var(--panel)" stroke="#059669" stroke-width="1.8"/>
+              <text x="430" y="158" fill="var(--text)" font-size="11" font-weight="bold" text-anchor="middle">Laptop 2: Controller</text>
+              <text id="ip2Label" x="430" y="171" fill="var(--muted)" font-size="9.5" font-family="monospace" text-anchor="middle">192.168.1.20 • HEALTHY</text>
+
+              <!-- Node 3: Laptop 3 (Edge Tower) Isometric Blueprint Server Tower — Open on Grid -->
+              <g transform="translate(705,66)">
+                <polygon id="node3Top" points="-28,-22 4,-38 32,-24 0,-8" fill="var(--iso-face)" stroke="#059669" stroke-width="1.9" stroke-linejoin="round"/>
+                <polygon id="node3Left" points="-28,-22 0,-8 0,28 -28,14" fill="var(--iso-side)" stroke="#059669" stroke-width="1.8" stroke-linejoin="round"/>
+                <polygon id="node3Right" points="0,-8 32,-24 32,12 0,28" fill="var(--iso-face)" stroke="#059669" stroke-width="1.8" stroke-linejoin="round"/>
+                <line x1="-22" y1="-10" x2="-5" y2="-2" stroke="var(--iso-stroke)" stroke-width="1.4" opacity="0.8"/>
+                <line x1="-22" y1="-2" x2="-5" y2="6" stroke="var(--iso-stroke)" stroke-width="1.4" opacity="0.8"/>
+                <line x1="-22" y1="6" x2="-5" y2="14" stroke="var(--iso-stroke)" stroke-width="1.4" opacity="0.8"/>
+                <polygon points="7,-4 25,-13 25,-5 7,4" fill="var(--iso-side)" stroke="var(--iso-stroke)" stroke-width="1"/>
+                <circle cx="20" cy="10" r="2" fill="#059669"/>
               </g>
+              <text x="705" y="110" fill="var(--text)" font-size="11" font-weight="bold" text-anchor="middle">Laptop 3: Edge Tower</text>
+              <text id="ip3Label" x="705" y="123" fill="var(--muted)" font-size="9.5" font-family="monospace" text-anchor="middle">192.168.1.30 • HEALTHY</text>
             </g>
           </svg>
 
@@ -390,7 +457,11 @@
 
     function renderCatalog() {
       const box = document.getElementById('alarmList');
-      const items = CATALOG.filter(x => catFilter === 'ALL' || x.cat === catFilter);
+      const q = (document.getElementById('faultSearch')?.value || '').trim().toLowerCase();
+      const items = CATALOG.filter(x =>
+        (catFilter === 'ALL' || x.cat === catFilter) &&
+        (!q || x.code.toLowerCase().includes(q) || x.name.toLowerCase().includes(q) || (`l${x.osi}`).includes(q))
+      );
       box.innerHTML = items.map(x => {
         const isAct = currentAlarm === x.code;
         const isSel = selectedPreview === x.code;
@@ -452,10 +523,14 @@
     function animatePackets() {
       if (playing) {
         animPhase = (animPhase + (animHealthy ? 0.015 : 0.005)) % 1;
-        document.getElementById('pkt12').setAttribute('cx', String(205 + animPhase * 140));
-        document.getElementById('pkt12').setAttribute('cy', String(142 - animPhase * 26));
-        document.getElementById('pkt23').setAttribute('cx', String(515 + animPhase * 135));
-        document.getElementById('pkt23').setAttribute('cy', String(116 + animPhase * 26));
+        document.getElementById('pkt12').setAttribute('cx', String(202 + animPhase * 184));
+        document.getElementById('pkt12').setAttribute('cy', String(154 - animPhase * 37));
+        document.getElementById('pkt12Rev').setAttribute('cx', String(389 - animPhase * 184));
+        document.getElementById('pkt12Rev').setAttribute('cy', String(130 + animPhase * 37));
+        document.getElementById('pkt23').setAttribute('cx', String(472 + animPhase * 188));
+        document.getElementById('pkt23').setAttribute('cy', String(100 - animPhase * 38));
+        document.getElementById('pkt23Rev').setAttribute('cx', String(663 - animPhase * 188));
+        document.getElementById('pkt23Rev').setAttribute('cy', String(75 + animPhase * 38));
       }
       if (faultStartMs !== null) {
         document.getElementById('mttrTimer').textContent = ((Date.now() - faultStartMs) / 1000).toFixed(1) + 's';
@@ -463,6 +538,14 @@
       requestAnimationFrame(animatePackets);
     }
     requestAnimationFrame(animatePackets);
+
+    window.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        const s = document.getElementById('faultSearch');
+        if (s) { s.focus(); s.select(); }
+      }
+    });
 
     // Figma-style free pan & zoom on SVG canvas
     let svgZoom = 1, svgPanX = 0, svgPanY = 0, dragging = false, dragX = 0, dragY = 0;
@@ -555,8 +638,10 @@
       document.getElementById('ip2Label').textContent = `${ep.controller_ip || '192.168.1.20'} • ${corr.healthy ? 'HEALTHY' : 'ERR: ' + corr.primary_alarm}`;
       document.getElementById('ip3Label').textContent = `${ep.edge_ip || '192.168.1.30'} • ${corr.healthy ? 'HEALTHY' : 'CASCADE'}`;
 
+      const OSI_NAMES = {1:'PHYSICAL', 2:'DATA LINK', 3:'NETWORK', 4:'TRANSPORT', 5:'SESSION', 6:'PRESENTATION', 7:'APPLICATION'};
       const activeCat = CATALOG.find(c => c.code === (currentAlarm || selectedPreview));
       const osiTarget = activeCat ? activeCat.osi : 7;
+      document.getElementById('osiNameLbl').textContent = OSI_NAMES[osiTarget] || 'APPLICATION';
       document.querySelectorAll('#osiBar .osi-num').forEach(el => {
         el.classList.remove('active', 'fault');
         if (Number(el.dataset.l) === osiTarget) el.classList.add(corr.healthy ? 'active' : 'fault');
@@ -564,11 +649,22 @@
 
       const l12 = probe.ctrl_icmp_ok ? '#059669' : '#dc2626';
       const l23 = corr.healthy ? '#059669' : (probe.edge_icmp_ok ? '#d97706' : '#dc2626');
-      document.getElementById('link12').setAttribute('stroke', l12);
-      document.getElementById('link23').setAttribute('stroke', l23);
+      const m12 = probe.ctrl_icmp_ok ? 'url(#arrOk)' : 'url(#arrErr)';
+      const m23 = corr.healthy ? 'url(#arrOk)' : (probe.edge_icmp_ok ? 'url(#arrWarn)' : 'url(#arrErr)');
+      ['link12', 'link12Rev'].forEach(id => {
+        const el = document.getElementById(id);
+        el.setAttribute('stroke', l12);
+        el.setAttribute('marker-end', m12);
+      });
+      ['link23', 'link23Rev'].forEach(id => {
+        const el = document.getElementById(id);
+        el.setAttribute('stroke', l23);
+        el.setAttribute('marker-end', m23);
+      });
       document.getElementById('dropBarrier').setAttribute('visibility', probe.edge_icmp_ok ? 'hidden' : 'visible');
-      document.getElementById('box2').setAttribute('stroke', corr.healthy ? '#059669' : '#dc2626');
-      document.getElementById('box3').setAttribute('stroke', l23);
+      const n2c = corr.healthy ? '#059669' : '#dc2626';
+      ['node2Top', 'node2Left', 'node2Right'].forEach(id => document.getElementById(id).setAttribute('stroke', n2c));
+      ['node3Top', 'node3Left', 'node3Right'].forEach(id => document.getElementById(id).setAttribute('stroke', l23));
 
       pushPacket(ep.brain_ip || '.10', ep.edge_ip || '.30', 'PROBE', `RTT=${probe.edge_rtt_ms ?? 'TO'}ms Loss=${probe.edge_loss_pct ?? 0}% DF=${probe.edge_df_1472_ok ? 'OK' : 'FAIL'}`);
 
