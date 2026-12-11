@@ -1,4 +1,4 @@
-"""OOP Desktop GUI App for System 3 (Edge Target — HP Victus Windows)."""
+"""Protocol-Explorer-Style Desktop GUI App for Laptop 3 (Edge Target — HP Victus Windows)."""
 
 from __future__ import annotations
 
@@ -8,8 +8,9 @@ import sys
 import threading
 import tkinter as tk
 import urllib.request
+from datetime import datetime
 from pathlib import Path
-from tkinter import scrolledtext
+from tkinter import scrolledtext, ttk
 
 PROJECT_ROOT = Path(__file__).resolve().parent
 BASE_URL = "http://127.0.0.1:9100"
@@ -75,96 +76,233 @@ class EdgeProcessManager:
 
 
 class EdgeDesktopApp:
-    """Tkinter NOC Edge Desktop App with one-click START and live cascading monitor."""
+    """Protocol-Explorer-themed Desktop App for Laptop 3 (Edge Target Tower #402)."""
 
     def __init__(self, root: tk.Tk) -> None:
         self.root = root
-        self.root.title("System 3 — Edge Target (Tower #402) Desktop App")
-        self.root.geometry("760x540")
-        self.root.configure(bg="#0b1120")
+        self.root.title("NOC Edge Explorer — System 3 (Tower #402)")
+        self.root.geometry("1120x700")
         self._mgr = EdgeProcessManager(PROJECT_ROOT)
+        self._dark = False
+        self._view_mode = "NETWORK"
+        self._phase = 0.0
+        self._status = "STOPPED"
+        self._alarm = "NONE"
+        self._rtt_txt = "--"
+        self._loss = 0.0
+        self._seq = 0
 
         self._build_ui()
+        self._apply_theme()
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
+        self._animate()
         self._poll_loop()
 
     def _build_ui(self) -> None:
-        tk.Label(
-            self.root,
-            text="SYSTEM 3: EDGE TARGET — CELL TOWER #402 (192.168.1.30)",
-            font=("Segoe UI", 13, "bold"),
-            fg="#38bdf8",
-            bg="#0b1120",
-        ).pack(pady=(14, 6))
+        self.topbar = tk.Frame(self.root, bd=1, relief=tk.SOLID)
+        self.topbar.pack(fill=tk.X, padx=10, pady=(8, 6))
+
+        self.title_lbl = tk.Label(
+            self.topbar,
+            text="NOC EDGE EXPLORER — SYSTEM 3 (HP VICTUS • 192.168.1.30)",
+            font=("Segoe UI", 12, "bold"),
+        )
+        self.title_lbl.pack(side=tk.LEFT, padx=12, pady=8)
+
+        self.theme_btn = tk.Button(
+            self.topbar, text="🌙 Dark", font=("Segoe UI", 9, "bold"),
+            padx=10, pady=5, cursor="hand2", command=self._toggle_theme,
+        )
+        self.theme_btn.pack(side=tk.RIGHT, padx=(4, 10), pady=6)
+
+        self.stop_btn = tk.Button(
+            self.topbar, text="⏹ STOP & RESTORE WIFI", font=("Segoe UI", 9, "bold"),
+            bg="#dc2626", fg="white", bd=0, padx=12, pady=6, cursor="hand2", command=self._on_stop,
+        )
+        self.stop_btn.pack(side=tk.RIGHT, padx=4, pady=6)
+
+        self.start_btn = tk.Button(
+            self.topbar, text="▶ START EDGE TARGET", font=("Segoe UI", 9, "bold"),
+            bg="#059669", fg="white", bd=0, padx=14, pady=6, cursor="hand2", command=self._on_start,
+        )
+        self.start_btn.pack(side=tk.RIGHT, padx=4, pady=6)
 
         self.status_banner = tk.Label(
             self.root,
-            text="STATUS: STOPPED (Click START EDGE TARGET to configure & run)",
-            font=("Segoe UI", 11, "bold"),
-            fg="#e2e8f0",
-            bg="#1e293b",
-            pady=10,
-            width=72,
+            text="STATUS: STOPPED (Click ▶ START EDGE TARGET to configure static IP & start services)",
+            font=("Segoe UI", 10, "bold"),
+            pady=8,
         )
-        self.status_banner.pack(padx=16, pady=6, fill=tk.X)
+        self.status_banner.pack(fill=tk.X, padx=10, pady=2)
 
-        btn_frame = tk.Frame(self.root, bg="#0b1120")
-        btn_frame.pack(pady=8)
+        # 3-Column Body
+        self.body = tk.Frame(self.root)
+        self.body.pack(fill=tk.BOTH, expand=True, padx=10, pady=6)
+        self.body.columnconfigure(1, weight=3)
+        self.body.rowconfigure(0, weight=2)
+        self.body.rowconfigure(1, weight=1)
 
-        self.start_btn = tk.Button(
-            btn_frame,
-            text="▶  START EDGE TARGET",
-            font=("Segoe UI", 11, "bold"),
-            bg="#059669",
-            fg="white",
-            activebackground="#047857",
-            padx=20,
-            pady=10,
-            bd=0,
-            cursor="hand2",
-            command=self._on_start,
+        # LEFT PANEL: Edge Services & Cascading Workflow
+        self.left_panel = tk.Frame(self.body, bd=1, relief=tk.SOLID, width=250)
+        self.left_panel.grid(row=0, column=0, rowspan=2, sticky="nsew", padx=(0, 8))
+        self.left_panel.pack_propagate(False)
+
+        self.left_hdr = tk.Label(self.left_panel, text="EDGE SUBSCRIBER SERVICES", font=("Segoe UI", 9, "bold"))
+        self.left_hdr.pack(anchor="w", padx=10, pady=(10, 6))
+
+        services = [
+            ("TCP :9100 — Telemetry Agent", "Serves /health & /metrics to Brain"),
+            ("TCP :8080 — 5G Tower Worker", "Replies EDGE-TOWER-402-OK"),
+            ("UDP :53   — Mini DNS Server", "Resolves tower01.telecom.local"),
+            ("ICMP Path — Upstream Probe", "Measures cascading RTT & loss via .20"),
+        ]
+        self._svc_cards: list[tk.Frame] = []
+        for title, desc in services:
+            card = tk.Frame(self.left_panel, bd=1, relief=tk.SOLID, padx=8, pady=6)
+            card.pack(fill=tk.X, padx=10, pady=4)
+            tk.Label(card, text=title, font=("Segoe UI", 8, "bold"), anchor="w").pack(fill=tk.X)
+            tk.Label(card, text=desc, font=("Segoe UI", 7), anchor="w").pack(fill=tk.X)
+            self._svc_cards.append(card)
+
+        self.flow_lbl = tk.Label(
+            self.left_panel,
+            text="\nCASCADE WORKFLOW:\n1. Subscriber Traffic -> .20\n2. Laptop 2 Fault Impacts Wire\n3. Edge Detects RTT/Loss Spike\n4. Emits Edge Alarm to Brain",
+            font=("Segoe UI", 8),
+            justify=tk.LEFT,
         )
-        self.start_btn.pack(side=tk.LEFT, padx=8)
+        self.flow_lbl.pack(anchor="w", padx=10, pady=8)
 
-        self.stop_btn = tk.Button(
-            btn_frame,
-            text="⏹  STOP & RESTORE WIFI (DHCP)",
-            font=("Segoe UI", 11, "bold"),
-            bg="#dc2626",
-            fg="white",
-            activebackground="#b91c1c",
-            padx=20,
-            pady=10,
-            bd=0,
-            cursor="hand2",
-            command=self._on_stop,
+        # CENTER TOP: Network / Sequence Isometric Canvas
+        self.center_panel = tk.Frame(self.body, bd=1, relief=tk.SOLID)
+        self.center_panel.grid(row=0, column=1, sticky="nsew", pady=(0, 8))
+
+        c_bar = tk.Frame(self.center_panel)
+        c_bar.pack(fill=tk.X, padx=8, pady=6)
+        self.net_btn = tk.Button(c_bar, text="NETWORK", font=("Segoe UI", 8, "bold"), padx=10, command=lambda: self._set_view("NETWORK"))
+        self.seq_btn = tk.Button(c_bar, text="SEQUENCE", font=("Segoe UI", 8, "bold"), padx=10, command=lambda: self._set_view("SEQUENCE"))
+        self.net_btn.pack(side=tk.LEFT, padx=(0, 4))
+        self.seq_btn.pack(side=tk.LEFT)
+
+        self.canvas = tk.Canvas(self.center_panel, height=250, highlightthickness=0)
+        self.canvas.pack(fill=tk.BOTH, expand=True, padx=8, pady=(0, 8))
+
+        # RIGHT PANEL: Edge Overview Specs
+        self.right_panel = tk.Frame(self.body, bd=1, relief=tk.SOLID, width=250)
+        self.right_panel.grid(row=0, column=2, rowspan=2, sticky="nsew", padx=(8, 0))
+        self.right_panel.pack_propagate(False)
+
+        self.right_hdr = tk.Label(self.right_panel, text="EDGE TELEMETRY OVERVIEW", font=("Segoe UI", 9, "bold"))
+        self.right_hdr.pack(anchor="w", padx=10, pady=(10, 6))
+
+        self.specs_lbl = tk.Label(
+            self.right_panel,
+            text="STATUS   : STOPPED\nALARM    : NONE\nRTT      : --\nLOSS     : --\nTCP 8080 : --\nUDP 53   : --",
+            font=("Consolas", 9, "bold"),
+            justify=tk.LEFT,
         )
-        self.stop_btn.pack(side=tk.LEFT, padx=8)
+        self.specs_lbl.pack(anchor="w", padx=10, pady=8)
 
-        self.metrics_lbl = tk.Label(
-            self.root,
-            text="Upstream RTT: -- | Loss: -- | Edge Alarm: NONE | Port 8080: -- | DNS 53: --",
-            font=("Consolas", 10, "bold"),
-            fg="#cbd5e1",
-            bg="#111a2e",
-            pady=10,
-            padx=10,
-        )
-        self.metrics_lbl.pack(padx=16, pady=8, fill=tk.X)
+        # BOTTOM: Packet Flow Table + Edge Setup & Activity Terminal
+        self.bottom_panel = tk.Frame(self.body, bd=1, relief=tk.SOLID)
+        self.bottom_panel.grid(row=1, column=1, sticky="nsew")
+        self.bottom_panel.columnconfigure(0, weight=1)
+        self.bottom_panel.columnconfigure(1, weight=1)
+        self.bottom_panel.rowconfigure(1, weight=1)
 
-        tk.Label(
-            self.root,
-            text="Live Cascading Telemetry & Setup Log:",
-            font=("Segoe UI", 9, "bold"),
-            fg="#94a3b8",
-            bg="#0b1120",
-            anchor="w",
-        ).pack(padx=16, fill=tk.X)
+        tk.Label(self.bottom_panel, text="LIVE EDGE PACKET FLOW", font=("Segoe UI", 8, "bold")).grid(row=0, column=0, sticky="w", padx=8, pady=4)
+        tk.Label(self.bottom_panel, text="EDGE SETUP & ACTIVITY TERMINAL", font=("Segoe UI", 8, "bold")).grid(row=0, column=1, sticky="w", padx=8, pady=4)
+
+        self.pkt_tree = ttk.Treeview(self.bottom_panel, columns=("no", "time", "state", "rtt", "loss", "alarm"), show="headings", height=7)
+        for col, title, width in (
+            ("no", "#", 34), ("time", "TIME", 68), ("state", "STATE", 66),
+            ("rtt", "RTT", 62), ("loss", "LOSS", 54), ("alarm", "EDGE ALARM", 120),
+        ):
+            self.pkt_tree.heading(col, text=title)
+            self.pkt_tree.column(col, width=width, anchor="w")
+        self.pkt_tree.grid(row=1, column=0, sticky="nsew", padx=(8, 4), pady=(0, 8))
 
         self.log_box = scrolledtext.ScrolledText(
-            self.root, bg="#070b14", fg="#a7f3d0", font=("Consolas", 9), height=16, bd=1
+            self.bottom_panel, bg="#0f172a", fg="#a7f3d0", font=("Consolas", 8), height=7, bd=1
         )
-        self.log_box.pack(padx=16, pady=(4, 14), fill=tk.BOTH, expand=True)
+        self.log_box.grid(row=1, column=1, sticky="nsew", padx=(4, 8), pady=(0, 8))
+
+    def _set_view(self, mode: str) -> None:
+        self._view_mode = mode
+
+    def _toggle_theme(self) -> None:
+        self._dark = not self._dark
+        self._apply_theme()
+
+    def _apply_theme(self) -> None:
+        bg = "#0b1120" if self._dark else "#eef2f7"
+        panel = "#111a2e" if self._dark else "#ffffff"
+        alt = "#090f1d" if self._dark else "#f8fafc"
+        fg = "#e2e8f0" if self._dark else "#0f172a"
+        acc = "#38bdf8" if self._dark else "#1d4ed8"
+
+        self.root.configure(bg=bg)
+        self.body.configure(bg=bg)
+        for p in (self.topbar, self.left_panel, self.center_panel, self.right_panel, self.bottom_panel):
+            p.configure(bg=panel)
+        self.title_lbl.configure(bg=panel, fg=acc)
+        self.left_hdr.configure(bg=panel, fg=acc)
+        self.right_hdr.configure(bg=panel, fg=acc)
+        self.flow_lbl.configure(bg=panel, fg=fg)
+        self.specs_lbl.configure(bg=panel, fg=fg)
+        self.canvas.configure(bg=alt)
+        self.theme_btn.configure(text="☀ Light" if self._dark else "🌙 Dark", bg=alt, fg=fg)
+        for card in self._svc_cards:
+            card.configure(bg=alt)
+            for child in card.winfo_children():
+                child.configure(bg=alt, fg=fg)
+
+    def _animate(self) -> None:
+        c = self.canvas
+        c.delete("all")
+        w = max(480, c.winfo_width())
+        h = max(210, c.winfo_height())
+        dot_col = "#1e293b" if self._dark else "#cbd5e1"
+        txt_col = "#e2e8f0" if self._dark else "#0f172a"
+        card_bg = "#13203b" if self._dark else "#ffffff"
+
+        for gx in range(18, w, 24):
+            for gy in range(18, h, 24):
+                c.create_oval(gx - 1, gy - 1, gx + 1, gy + 1, fill=dot_col, outline="")
+
+        if self._view_mode == "SEQUENCE":
+            lanes = [(w * 0.2, "Edge (.30)"), (w * 0.5, "Controller (.20)"), (w * 0.8, "Brain (.10)")]
+            for lx, t in lanes:
+                c.create_rectangle(lx - 55, 14, lx + 55, 38, fill=card_bg, outline="#1d4ed8", width=1.5)
+                c.create_text(lx, 26, text=t, fill=txt_col, font=("Segoe UI", 8, "bold"))
+                c.create_line(lx, 40, lx, h - 14, fill="#64748b", dash=(4, 4))
+            lcol = "#059669" if self._status == "UP" else ("#d97706" if self._status in ("SLOW", "DEGRADED") else "#dc2626")
+            c.create_line(lanes[0][0], 85, lanes[2][0], 85, fill=lcol, width=2)
+            c.create_text(w * 0.5, 72, text=f"Upstream Ping ({self._rtt_txt}, Loss {self._loss:.0f}%)", fill=txt_col, font=("Consolas", 8))
+            c.create_line(lanes[2][0], 145, lanes[0][0], 145, fill=lcol, width=2, dash=(4, 3))
+            c.create_text(w * 0.5, 132, text=f"Edge Alarm: {self._alarm}", fill=txt_col, font=("Consolas", 8, "bold"))
+        else:
+            y = h * 0.5
+            x1, x2, x3 = w * 0.18, w * 0.50, w * 0.82
+            lcol = "#059669" if self._status == "UP" else ("#d97706" if self._status in ("SLOW", "DEGRADED") else ("#dc2626" if self._status == "DOWN" else "#94a3b8"))
+            c.create_line(x1 + 48, y, x2 - 48, y, fill=lcol, width=3, dash=(6, 4))
+            c.create_line(x2 + 48, y, x3 - 48, y, fill=lcol, width=3, dash=(6, 4))
+
+            if self._mgr.is_running and self._status != "DOWN":
+                spd = 0.012 if self._status == "SLOW" else 0.028
+                self._phase = (self._phase + spd) % 1.0
+                px = (x1 + 48) + self._phase * ((x3 - 48) - (x1 + 48))
+                c.create_oval(px - 5, y - 5, px + 5, y + 5, fill=lcol, outline="")
+
+            for nx, title, ip, col in (
+                (x1, "Tower #402 (Edge)", "192.168.1.30", lcol),
+                (x2, "Controller (Router)", "192.168.1.20", "#1d4ed8"),
+                (x3, "Brain NOC", "192.168.1.10", "#059669" if self._status == "UP" else lcol),
+            ):
+                c.create_rectangle(nx - 58, y - 26, nx + 58, y + 26, fill=card_bg, outline=col, width=2)
+                c.create_text(nx, y - 7, text=title, fill=txt_col, font=("Segoe UI", 8, "bold"))
+                c.create_text(nx, y + 11, text=ip, fill="#64748b", font=("Consolas", 8))
+
+        self.root.after(45, self._animate)
 
     def _log(self, msg: str) -> None:
         self.root.after(0, lambda: (self.log_box.insert(tk.END, msg + "\n"), self.log_box.see(tk.END)))
@@ -179,7 +317,7 @@ class EdgeDesktopApp:
         def worker() -> None:
             try:
                 self._mgr.run_ps_script("setup_windows.ps1", self._log)
-                self._log("[LAUNCH] Starting Edge Target Agent on :9100 and Telecom :8080...")
+                self._log("[LAUNCH] Starting Edge Target Agent on :9100, :8080, and :53...")
                 self._mgr.start_agent(self._log)
             except Exception as exc:
                 self._log(f"[ERROR] {exc}")
@@ -191,10 +329,11 @@ class EdgeDesktopApp:
     def _on_stop(self) -> None:
         self._log("[STOP] Stopping Edge Agent and restoring DHCP Wi-Fi...")
         self._mgr.stop_agent()
+        self._status = "STOPPED"
 
         def cleanup() -> None:
             self._mgr.run_ps_script("reset_network.ps1", self._log)
-            self._set_banner("STATUS: STOPPED & WIFI RESTORED", "#1e293b", "#e2e8f0")
+            self._set_banner("STATUS: STOPPED & WIFI RESTORED", "#e2e8f0", "#0f172a")
 
         threading.Thread(target=cleanup, daemon=True).start()
 
@@ -203,25 +342,32 @@ class EdgeDesktopApp:
             try:
                 with urllib.request.urlopen(f"{BASE_URL}/health", timeout=1.2) as resp:
                     data = json.loads(resp.read().decode("utf-8"))
-                status = data.get("upstream_status", "UP")
+                self._status = data.get("upstream_status", "UP")
                 rtt = data.get("upstream_rtt_ms")
-                rtt_txt = f"{rtt:.0f} ms" if isinstance(rtt, (int, float)) else "TIMEOUT"
-                loss = data.get("upstream_loss_pct", 0.0)
-                alarm = data.get("edge_alarm", "NONE")
+                self._rtt_txt = f"{rtt:.0f}ms" if isinstance(rtt, (int, float)) else "TIMEOUT"
+                self._loss = float(data.get("upstream_loss_pct", 0.0))
+                self._alarm = data.get("edge_alarm", "NONE")
                 t_up = "UP" if data.get("telecom_port_up") else "DOWN"
                 d_up = "UP" if data.get("dns_port_up") else "OFF"
 
-                color = "#065f46" if status == "UP" else ("#b45309" if status in ("SLOW", "DEGRADED") else "#991b1b")
-                self._set_banner(f"EDGE STATUS: {status} | Alarm: {alarm}", color)
-                self.root.after(
-                    0,
-                    lambda: self.metrics_lbl.config(
-                        text=f"Upstream RTT: {rtt_txt} | Loss: {loss:.0f}% | Alarm: {alarm} | TCP 8080: {t_up} | DNS 53: {d_up}"
-                    ),
-                )
+                color = "#059669" if self._status == "UP" else ("#d97706" if self._status in ("SLOW", "DEGRADED") else "#dc2626")
+                self._set_banner(f"EDGE STATUS: {self._status} | Alarm: {self._alarm}", color)
+
+                def update_widgets() -> None:
+                    self.specs_lbl.config(
+                        text=f"STATUS   : {self._status}\nALARM    : {self._alarm}\nRTT      : {self._rtt_txt}\nLOSS     : {self._loss:.0f}%\nTCP 8080 : {t_up}\nUDP 53   : {d_up}"
+                    )
+                    self._seq += 1
+                    self.pkt_tree.insert("", 0, values=(self._seq, datetime.now().strftime("%H:%M:%S"), self._status, self._rtt_txt, f"{self._loss:.0f}%", self._alarm))
+                    children = self.pkt_tree.get_children()
+                    if len(children) > 25:
+                        self.pkt_tree.delete(children[-1])
+
+                self.root.after(0, update_widgets)
             except Exception:
                 if not self._mgr.is_running:
-                    self._set_banner("STATUS: STOPPED (Click START EDGE TARGET to configure & run)", "#1e293b", "#e2e8f0")
+                    self._status = "STOPPED"
+                    self._set_banner("STATUS: STOPPED (Click ▶ START EDGE TARGET to configure & run)", "#e2e8f0", "#0f172a")
 
         threading.Thread(target=fetch, daemon=True).start()
         self.root.after(1500, self._poll_loop)

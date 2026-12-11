@@ -1,4 +1,4 @@
-"""OOP Desktop GUI App for System 1 (Brain NOC Controller & RAG Game — ASUS ROG Windows)."""
+"""Protocol-Explorer-Style Desktop GUI App for Laptop 1 (Brain NOC & RAG)."""
 
 from __future__ import annotations
 
@@ -76,112 +76,120 @@ class BrainProcessManager:
 
 
 class BrainDesktopApp:
-    """Tkinter Brain NOC launcher & live status monitor with auto-browser launch."""
+    """Protocol-Explorer-themed Tkinter launcher with animated 3-laptop canvas."""
 
     def __init__(self, root: tk.Tk) -> None:
         self.root = root
-        self.root.title("System 1 — Brain NOC & RAG Resolver (Desktop App)")
-        self.root.geometry("780x560")
-        self.root.configure(bg="#0b1120")
+        self.root.title("NOC Brain Explorer — System 1 (Desktop App)")
+        self.root.geometry("920x640")
+        self.root.configure(bg="#eef2f7")
         self._mgr = BrainProcessManager(PROJECT_ROOT)
         self._opened_browser = False
+        self._phase = 0.0
+        self._ctrl_up = False
+        self._edge_up = False
+        self._healthy = True
 
         self._build_ui()
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
+        self._animate()
         self._poll_loop()
 
     def _build_ui(self) -> None:
+        top = tk.Frame(self.root, bg="#ffffff", highlightbackground="#cbd5e1", highlightthickness=1)
+        top.pack(fill=tk.X, padx=12, pady=(10, 6))
+
         tk.Label(
-            self.root,
-            text="SYSTEM 1: BRAIN NOC CONTROLLER & RAG RESOLVER (192.168.1.10)",
-            font=("Segoe UI", 13, "bold"),
-            fg="#38bdf8",
-            bg="#0b1120",
-        ).pack(pady=(14, 6))
+            top,
+            text="NOC BRAIN EXPLORER — SYSTEM 1 (ASUS ROG • 192.168.1.10)",
+            font=("Segoe UI", 12, "bold"),
+            fg="#1d4ed8",
+            bg="#ffffff",
+        ).pack(side=tk.LEFT, padx=12, pady=10)
+
+        self.stop_btn = tk.Button(
+            top, text="⏹ STOP & RESTORE", font=("Segoe UI", 9, "bold"),
+            bg="#dc2626", fg="white", bd=0, padx=12, pady=7, cursor="hand2", command=self._on_stop,
+        )
+        self.stop_btn.pack(side=tk.RIGHT, padx=(4, 10), pady=8)
+
+        self.open_btn = tk.Button(
+            top, text="🌐 OPEN EXPLORER UI", font=("Segoe UI", 9, "bold"),
+            bg="#1d4ed8", fg="white", bd=0, padx=12, pady=7, cursor="hand2",
+            command=lambda: webbrowser.open(BASE_URL),
+        )
+        self.open_btn.pack(side=tk.RIGHT, padx=4, pady=8)
+
+        self.start_btn = tk.Button(
+            top, text="▶ START BRAIN NOC", font=("Segoe UI", 9, "bold"),
+            bg="#059669", fg="white", bd=0, padx=14, pady=7, cursor="hand2", command=self._on_start,
+        )
+        self.start_btn.pack(side=tk.RIGHT, padx=4, pady=8)
 
         self.status_banner = tk.Label(
             self.root,
-            text="STATUS: STOPPED (Click START BRAIN NOC to configure & launch)",
-            font=("Segoe UI", 11, "bold"),
-            fg="#e2e8f0",
-            bg="#1e293b",
-            pady=10,
-            width=74,
+            text="STATUS: STOPPED (Click ▶ START BRAIN NOC to configure static IP, RAG & Game Explorer)",
+            font=("Segoe UI", 10, "bold"), fg="#0f172a", bg="#e2e8f0", pady=8,
         )
-        self.status_banner.pack(padx=16, pady=6, fill=tk.X)
+        self.status_banner.pack(fill=tk.X, padx=12, pady=4)
 
-        btn_frame = tk.Frame(self.root, bg="#0b1120")
-        btn_frame.pack(pady=8)
-
-        self.start_btn = tk.Button(
-            btn_frame,
-            text="▶  START BRAIN NOC",
-            font=("Segoe UI", 11, "bold"),
-            bg="#059669",
-            fg="white",
-            activebackground="#047857",
-            padx=18,
-            pady=10,
-            bd=0,
-            cursor="hand2",
-            command=self._on_start,
+        self.canvas = tk.Canvas(
+            self.root, height=200, bg="#f8fafc", highlightbackground="#cbd5e1", highlightthickness=1
         )
-        self.start_btn.pack(side=tk.LEFT, padx=6)
-
-        self.open_btn = tk.Button(
-            btn_frame,
-            text="🌐  OPEN GAME DASHBOARD",
-            font=("Segoe UI", 11, "bold"),
-            bg="#0284c7",
-            fg="white",
-            activebackground="#0369a1",
-            padx=18,
-            pady=10,
-            bd=0,
-            cursor="hand2",
-            command=lambda: webbrowser.open(BASE_URL),
-        )
-        self.open_btn.pack(side=tk.LEFT, padx=6)
-
-        self.stop_btn = tk.Button(
-            btn_frame,
-            text="⏹  STOP & RESTORE WIFI",
-            font=("Segoe UI", 11, "bold"),
-            bg="#dc2626",
-            fg="white",
-            activebackground="#b91c1c",
-            padx=18,
-            pady=10,
-            bd=0,
-            cursor="hand2",
-            command=self._on_stop,
-        )
-        self.stop_btn.pack(side=tk.LEFT, padx=6)
+        self.canvas.pack(fill=tk.X, padx=12, pady=4)
 
         self.metrics_lbl = tk.Label(
             self.root,
-            text="Controller: -- | Edge: -- | Active Alarm: NONE | Game Score: 0 | Resolved: 0",
-            font=("Consolas", 10, "bold"),
-            fg="#cbd5e1",
-            bg="#111a2e",
-            pady=10,
-            padx=10,
+            text="Controller(.20): -- | Edge(.30): -- | Alarm: NONE | Score: 0 | Solved: 0",
+            font=("Consolas", 10, "bold"), fg="#1e293b", bg="#ffffff",
+            highlightbackground="#cbd5e1", highlightthickness=1, pady=8,
         )
-        self.metrics_lbl.pack(padx=16, pady=8, fill=tk.X)
+        self.metrics_lbl.pack(fill=tk.X, padx=12, pady=4)
 
         tk.Label(
-            self.root,
-            text="Brain Controller Setup & Server Log:",
-            font=("Segoe UI", 9, "bold"),
-            fg="#94a3b8",
-            bg="#0b1120",
-            anchor="w",
-        ).pack(padx=16, fill=tk.X)
+            self.root, text="BRAIN CONTROLLER SETUP & ACTIVITY TERMINAL:",
+            font=("Segoe UI", 8, "bold"), fg="#475569", bg="#eef2f7", anchor="w",
+        ).pack(fill=tk.X, padx=12)
 
         self.log_box = scrolledtext.ScrolledText(
-            self.root, bg="#070b14", fg="#a7f3d0", font=("Consolas", 9), height=16, bd=1
+            self.root, bg="#0f172a", fg="#a7f3d0", font=("Consolas", 9), height=11, bd=1
         )
-        self.log_box.pack(padx=16, pady=(4, 14), fill=tk.BOTH, expand=True)
+        self.log_box.pack(fill=tk.BOTH, expand=True, padx=12, pady=(2, 12))
+
+    def _animate(self) -> None:
+        c = self.canvas
+        c.delete("all")
+        w = max(700, c.winfo_width())
+        y = 95
+        x1, x2, x3 = w * 0.18, w * 0.50, w * 0.82
+
+        for gx in range(18, w, 24):
+            for gy in range(18, 195, 24):
+                c.create_oval(gx - 1, gy - 1, gx + 1, gy + 1, fill="#cbd5e1", outline="")
+
+        l12 = "#059669" if self._ctrl_up else "#94a3b8"
+        l23 = "#059669" if (self._edge_up and self._healthy) else ("#dc2626" if not self._healthy else "#94a3b8")
+        c.create_line(x1 + 45, y, x2 - 45, y, fill=l12, width=3, dash=(6, 4))
+        c.create_line(x2 + 45, y, x3 - 45, y, fill=l23, width=3, dash=(6, 4))
+
+        if self._mgr.is_running:
+            self._phase = (self._phase + 0.03) % 1.0
+            px1 = (x1 + 45) + self._phase * ((x2 - 45) - (x1 + 45))
+            c.create_oval(px1 - 5, y - 5, px1 + 5, y + 5, fill="#1d4ed8", outline="")
+            px2 = (x2 + 45) + self._phase * ((x3 - 45) - (x2 + 45))
+            c.create_oval(px2 - 5, y - 5, px2 + 5, y + 5, fill=l23, outline="")
+
+        nodes = [
+            (x1, "Laptop 1: Brain NOC", "192.168.1.10", "#1d4ed8"),
+            (x2, "Laptop 2: Controller", "192.168.1.20", "#059669" if self._ctrl_up else "#64748b"),
+            (x3, "Laptop 3: Edge Target", "192.168.1.30", "#059669" if self._edge_up else "#64748b"),
+        ]
+        for nx, title, ip, col in nodes:
+            c.create_rectangle(nx - 62, y - 28, nx + 62, y + 28, fill="#ffffff", outline=col, width=2)
+            c.create_text(nx, y - 7, text=title, fill="#0f172a", font=("Segoe UI", 9, "bold"))
+            c.create_text(nx, y + 12, text=ip, fill="#475569", font=("Consolas", 8))
+
+        self.root.after(45, self._animate)
 
     def _log(self, msg: str) -> None:
         self.root.after(0, lambda: (self.log_box.insert(tk.END, msg + "\n"), self.log_box.see(tk.END)))
@@ -192,12 +200,12 @@ class BrainDesktopApp:
     def _on_start(self) -> None:
         self.start_btn.config(state=tk.DISABLED)
         self._opened_browser = False
-        self._log("[START] Configuring static IP 192.168.1.10, firewall, route, and RAG packages...")
+        self._log("[START] Configuring static IP 192.168.1.10, firewall, route, and packages...")
 
         def worker() -> None:
             try:
                 self._mgr.run_ps_script("setup_windows.ps1", self._log)
-                self._log("[LAUNCH] Starting Brain NOC & RAG Server on http://127.0.0.1:8000 ...")
+                self._log("[LAUNCH] Starting Brain NOC Explorer on http://127.0.0.1:8000 ...")
                 self._mgr.start_server(self._log)
             except Exception as exc:
                 self._log(f"[ERROR] {exc}")
@@ -212,7 +220,7 @@ class BrainDesktopApp:
 
         def cleanup() -> None:
             self._mgr.run_ps_script("reset_network.ps1", self._log)
-            self._set_banner("STATUS: STOPPED & WIFI RESTORED", "#1e293b", "#e2e8f0")
+            self._set_banner("STATUS: STOPPED & WIFI RESTORED", "#e2e8f0", "#0f172a")
 
         threading.Thread(target=cleanup, daemon=True).start()
 
@@ -228,28 +236,31 @@ class BrainDesktopApp:
                 corr = data.get("correlation") or {}
                 probe = data.get("probe") or {}
                 sb = data.get("scoreboard") or {}
-                healthy = bool(corr.get("healthy", True))
+                self._healthy = bool(corr.get("healthy", True))
+                self._ctrl_up = bool(probe.get("ctrl_icmp_ok"))
+                self._edge_up = bool(probe.get("edge_icmp_ok"))
                 alarm = corr.get("primary_alarm") or "NONE"
-                c_txt = "UP" if probe.get("ctrl_icmp_ok") else "DOWN"
-                e_txt = "UP" if probe.get("edge_icmp_ok") else "DOWN"
 
-                if healthy:
-                    self._set_banner("BRAIN NOC ACTIVE — NETWORK HEALTHY (Dashboard: :8000)", "#065f46")
+                if self._healthy:
+                    self._set_banner("BRAIN NOC ACTIVE — NETWORK HEALTHY (Dashboard: http://127.0.0.1:8000)", "#059669")
                 else:
-                    self._set_banner(f"OUTAGE DETECTED: {alarm} (Click OPEN GAME DASHBOARD to solve!)", "#991b1b")
+                    self._set_banner(f"OUTAGE DETECTED: {alarm} (Click 🌐 OPEN EXPLORER UI to solve!)", "#dc2626")
 
                 self.root.after(
                     0,
                     lambda: self.metrics_lbl.config(
                         text=(
-                            f"Controller(.20): {c_txt} | Edge(.30): {e_txt} | "
-                            f"Alarm: {alarm} | Score: {sb.get('total_score', 0)} | Resolved: {sb.get('resolved_count', 0)}"
+                            f"Controller(.20): {'UP' if self._ctrl_up else 'DOWN'} | "
+                            f"Edge(.30): {'UP' if self._edge_up else 'DOWN'} | "
+                            f"Alarm: {alarm} | Score: {sb.get('total_score', 0)} | Solved: {sb.get('resolved_count', 0)}"
                         )
                     ),
                 )
             except Exception:
+                self._ctrl_up = False
+                self._edge_up = False
                 if not self._mgr.is_running:
-                    self._set_banner("STATUS: STOPPED (Click START BRAIN NOC to configure & launch)", "#1e293b", "#e2e8f0")
+                    self._set_banner("STATUS: STOPPED (Click ▶ START BRAIN NOC to configure & launch)", "#e2e8f0", "#0f172a")
 
         threading.Thread(target=fetch, daemon=True).start()
         self.root.after(1500, self._poll_loop)

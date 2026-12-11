@@ -1656,19 +1656,35 @@ app = create_brain_app()
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>NOC Network Defender — System 1 (Brain)</title>
+  <title>NOC Brain Explorer — System 1 (AI Resolver)</title>
   <style>
     :root {
+      --bg: #eef2f7;
+      --panel: #ffffff;
+      --panel-alt: #f8fafc;
+      --border: #cbd5e1;
+      --text: #0f172a;
+      --muted: #475569;
+      --accent: #1d4ed8;
+      --green: #059669;
+      --red: #dc2626;
+      --amber: #d97706;
+      --term-bg: #0f172a;
+      --term-fg: #a7f3d0;
+    }
+    body.dark {
       --bg: #0b1120;
       --panel: #111a2e;
+      --panel-alt: #090f1d;
       --border: #233252;
       --text: #e2e8f0;
       --muted: #94a3b8;
+      --accent: #38bdf8;
       --green: #10b981;
       --red: #ef4444;
       --amber: #f59e0b;
-      --cyan: #38bdf8;
-      --purple: #a78bfa;
+      --term-bg: #070b14;
+      --term-fg: #a7f3d0;
     }
     * { box-sizing: border-box; }
     body {
@@ -1678,227 +1694,258 @@ app = create_brain_app()
       color: var(--text);
     }
     .topbar {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      padding: 14px 22px;
-      background: #0f172a;
-      border-bottom: 1px solid var(--border);
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 10px; padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--border);
     }
-    .brand h1 { margin: 0; font-size: 1.2rem; letter-spacing: 0.4px; }
-    .brand p { margin: 2px 0 0; font-size: 0.82rem; color: var(--muted); }
-    .hud { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+    .brand h1 { margin: 0; font-size: 1.08rem; letter-spacing: 0.4px; }
+    .brand p { margin: 2px 0 0; font-size: 0.76rem; color: var(--muted); }
+    .osi-wrap { display: flex; flex-direction: column; gap: 3px; }
+    .osi-lbl { font-size: 0.66rem; font-weight: 700; color: var(--muted); letter-spacing: 0.5px; }
+    .osi-bar { display: flex; gap: 4px; }
+    .osi-num {
+      width: 22px; height: 22px; border-radius: 4px; display: flex; align-items: center; justify-content: center;
+      font-size: 0.76rem; font-weight: 700; background: var(--panel-alt); border: 1px solid var(--border); color: var(--muted);
+    }
+    .osi-num.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+    .osi-num.fault { background: var(--red); color: #fff; border-color: var(--red); }
+
+    .hud { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
     .pill {
-      padding: 7px 12px;
-      border-radius: 8px;
-      background: var(--panel);
-      border: 1px solid var(--border);
-      font-size: 0.85rem;
-      font-weight: 600;
+      padding: 6px 10px; border-radius: 6px; background: var(--panel-alt);
+      border: 1px solid var(--border); font-size: 0.8rem; font-weight: 700;
     }
     .pill.ok { border-color: var(--green); color: var(--green); }
-    .pill.alert { border-color: var(--red); color: #fecaca; background: rgba(239,68,68,0.16); animation: pulse 1.2s infinite; }
-    @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.72; } }
+    .pill.alert { border-color: var(--red); color: #fff; background: var(--red); animation: pulse 1.2s infinite; }
+    @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.78; } }
 
     .btn {
-      border: 1px solid var(--border);
-      background: #1e293b;
-      color: var(--text);
-      padding: 8px 13px;
-      border-radius: 8px;
-      cursor: pointer;
-      font-weight: 600;
-      font-size: 0.84rem;
-      text-decoration: none;
+      border: 1px solid var(--border); background: var(--panel-alt); color: var(--text);
+      padding: 6px 11px; border-radius: 6px; cursor: pointer; font-weight: 600; font-size: 0.8rem; text-decoration: none;
     }
-    .btn:hover { background: #334155; }
+    .btn:hover { opacity: 0.88; }
     .btn-solve {
-      background: linear-gradient(135deg, #f59e0b, #ef4444);
-      border: none;
-      color: #fff;
-      font-size: 0.96rem;
-      padding: 11px 18px;
-      box-shadow: 0 4px 14px rgba(239,68,68,0.35);
+      background: linear-gradient(135deg, #f59e0b, #dc2626); border: none; color: #fff;
+      font-size: 0.88rem; padding: 9px 15px; width: 100%; margin-top: 8px;
     }
-    .btn-solve:disabled { opacity: 0.4; cursor: not-allowed; box-shadow: none; }
+    .btn-solve:disabled { opacity: 0.4; cursor: not-allowed; }
 
-    .container { max-width: 1380px; margin: 0 auto; padding: 18px; display: grid; gap: 16px; }
-    .grid-2 { display: grid; grid-template-columns: 1.2fr 1fr; gap: 16px; }
-    @media (max-width: 980px) { .grid-2 { grid-template-columns: 1fr; } }
-
-    .card {
-      background: var(--panel);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 16px;
+    .workspace {
+      display: grid; grid-template-columns: 280px 1fr 320px; gap: 10px; padding: 10px;
+      height: calc(100vh - 64px);
     }
-    .card h2 {
-      margin: 0 0 12px;
-      font-size: 0.98rem;
-      color: var(--cyan);
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
+    @media (max-width: 1120px) { .workspace { grid-template-columns: 1fr; height: auto; } }
+
+    .panel {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+      padding: 12px; display: flex; flex-direction: column; overflow: hidden;
+    }
+    .panel-title {
+      font-size: 0.82rem; font-weight: 800; letter-spacing: 0.5px; color: var(--accent);
+      margin: 0 0 8px; display: flex; justify-content: space-between; align-items: center;
     }
 
-    .metrics-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-      gap: 10px;
-      margin-top: 10px;
+    .tabs { display: flex; gap: 4px; margin-bottom: 8px; }
+    .tab {
+      flex: 1; padding: 5px; font-size: 0.74rem; font-weight: 700; border-radius: 5px;
+      border: 1px solid var(--border); background: var(--panel-alt); color: var(--muted); cursor: pointer;
     }
-    .metric-box {
-      background: #0d1526;
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 10px;
+    .tab.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+
+    .alarm-list { overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 6px; }
+    .alarm-card {
+      border: 1px solid var(--border); border-radius: 7px; padding: 8px; background: var(--panel-alt);
+      cursor: pointer; font-size: 0.8rem;
     }
-    .metric-box .label { font-size: 0.74rem; color: var(--muted); text-transform: uppercase; }
-    .metric-box .val { font-size: 1.05rem; font-weight: 700; margin-top: 4px; }
+    .alarm-card.active { border-color: var(--red); background: rgba(220,38,38,0.1); }
+    .alarm-card.selected { border-color: var(--accent); }
+    .step-list { margin: 6px 0 0; padding-left: 16px; font-size: 0.74rem; color: var(--muted); }
 
-    .steps { margin: 10px 0; padding-left: 20px; }
-    .steps li { margin-bottom: 6px; line-height: 1.42; }
+    .center-col { display: grid; grid-template-rows: 1.25fr 1fr; gap: 10px; overflow: hidden; }
+    .canvas-wrap { position: relative; flex: 1; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--panel-alt); }
+    .bottom-split { display: grid; grid-template-columns: 1.15fr 1fr; gap: 10px; overflow: hidden; }
+    @media (max-width: 900px) { .bottom-split { grid-template-columns: 1fr; } }
 
-    .cite {
-      background: #0d1526;
-      border-left: 3px solid var(--purple);
-      padding: 8px 10px;
-      border-radius: 6px;
-      margin-bottom: 8px;
-      font-size: 0.84rem;
-    }
-    .cite strong { color: var(--purple); }
+    .table-wrap { overflow: auto; flex: 1; }
+    table { width: 100%; border-collapse: collapse; font-family: monospace; font-size: 0.75rem; }
+    th, td { text-align: left; padding: 5px 6px; border-bottom: 1px solid var(--border); }
+    th { background: var(--panel-alt); color: var(--muted); position: sticky; top: 0; }
 
-    .cli-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+    .cli-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
     .chip {
-      background: #17253e;
-      border: 1px solid #2b416c;
-      color: var(--cyan);
-      padding: 4px 9px;
-      border-radius: 6px;
-      font-family: monospace;
-      font-size: 0.8rem;
-      cursor: pointer;
+      background: var(--panel-alt); border: 1px solid var(--border); color: var(--accent);
+      padding: 3px 7px; border-radius: 4px; font-family: monospace; font-size: 0.74rem; cursor: pointer;
     }
-    .chip:hover { background: #1e3254; }
-    .cli-row { display: flex; gap: 8px; }
+    .cli-row { display: flex; gap: 6px; margin-bottom: 6px; }
     .cli-row input {
-      flex: 1;
-      background: #090f1d;
-      border: 1px solid var(--border);
-      color: var(--text);
-      border-radius: 8px;
-      padding: 9px 11px;
-      font-family: monospace;
+      flex: 1; background: var(--panel-alt); border: 1px solid var(--border); color: var(--text);
+      border-radius: 6px; padding: 6px 8px; font-family: monospace; font-size: 0.78rem;
     }
     pre.terminal {
-      background: #070b14;
-      border: 1px solid #1e293b;
-      color: #a7f3d0;
-      padding: 11px;
-      border-radius: 8px;
-      font-size: 0.82rem;
-      max-height: 220px;
-      overflow-y: auto;
-      white-space: pre-wrap;
-      margin-top: 10px;
+      flex: 1; margin: 0; background: var(--term-bg); color: var(--term-fg);
+      border-radius: 6px; padding: 8px; font-size: 0.74rem; overflow-y: auto; white-space: pre-wrap;
     }
-    table { width: 100%; border-collapse: collapse; font-size: 0.84rem; }
-    th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); }
-    th { color: var(--muted); font-weight: 600; }
-    .badge { padding: 3px 7px; border-radius: 5px; font-size: 0.75rem; font-weight: 700; }
-    .badge.open { background: rgba(239,68,68,0.2); color: #fca5a5; }
-    .badge.resolved { background: rgba(16,185,129,0.2); color: #6ee7b7; }
-    .muted { color: var(--muted); font-size: 0.86rem; }
+
+    .right-scroll { overflow-y: auto; flex: 1; font-size: 0.82rem; }
+    .spec-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 8px 0; }
+    .spec-box { background: var(--panel-alt); border: 1px solid var(--border); border-radius: 6px; padding: 6px; }
+    .spec-box .k { font-size: 0.68rem; color: var(--muted); text-transform: uppercase; }
+    .spec-box .v { font-size: 0.84rem; font-weight: 700; margin-top: 2px; }
+    .cite {
+      background: var(--panel-alt); border-left: 3px solid var(--accent);
+      padding: 6px 8px; border-radius: 5px; margin-bottom: 6px; font-size: 0.76rem;
+    }
   </style>
 </head>
 <body>
   <div class="topbar">
     <div class="brand">
-      <h1>NOC NETWORK DEFENDER — SYSTEM 1 (BRAIN)</h1>
-      <p>Real-Time Multi-Laptop Telecom Poller • Blast-Radius Correlator • Adaptive Hybrid RAG</p>
+      <h1>NOC BRAIN EXPLORER — SYSTEM 1 (AI RESOLVER)</h1>
+      <p>Multi-Laptop Live Wire Poller • Blast-Radius Correlator • Offline Hybrid RAG (M1–M8)</p>
     </div>
+
+    <div class="osi-wrap">
+      <div class="osi-lbl">ACTIVE OSI LAYER</div>
+      <div class="osi-bar" id="osiBar">
+        <div class="osi-num" data-l="1">1</div><div class="osi-num" data-l="2">2</div>
+        <div class="osi-num" data-l="3">3</div><div class="osi-num" data-l="4">4</div>
+        <div class="osi-num" data-l="5">5</div><div class="osi-num" data-l="6">6</div>
+        <div class="osi-num active" data-l="7">7</div>
+      </div>
+    </div>
+
     <div class="hud">
       <div id="statusPill" class="pill ok">NETWORK HEALTHY</div>
-      <div class="pill">MTTR Timer: <span id="mttrTimer">0.0s</span></div>
+      <div class="pill">MTTR: <span id="mttrTimer">0.0s</span></div>
       <div class="pill">Score: <span id="scoreVal">0</span></div>
-      <div class="pill">Resolved: <span id="resolvedVal">0</span></div>
-      <button id="audioBtn" class="btn" onclick="toggleAudio()">Alarm Sound: ON</button>
-      <a class="btn" href="/api/export/postmortem" target="_blank">Post-Mortem (.md)</a>
-      <a class="btn" href="/api/export/itsm" target="_blank">ITSM (.json)</a>
+      <div class="pill">Solved: <span id="resolvedVal">0</span></div>
+      <button id="audioBtn" class="btn" onclick="toggleAudio()">🔊 Alarm ON</button>
+      <button id="themeBtn" class="btn" onclick="toggleTheme()">🌙 Dark</button>
+      <a class="btn" href="/api/export/postmortem" target="_blank">Post-Mortem</a>
+      <a class="btn" href="/api/export/itsm" target="_blank">ITSM</a>
     </div>
   </div>
 
-  <div class="container">
-    <!-- Live 60 FPS Topology + Wire Telemetry -->
-    <div class="card">
-      <h2>
-        <span>Live 3-Laptop Telecom Chain Topology</span>
-        <span class="muted" id="lastUpdated">Polling every 2s...</span>
-      </h2>
-      <svg id="topoSvg" viewBox="0 0 980 185" width="100%" height="185" style="background:#080e1c;border-radius:10px;border:1px solid #1d2b48;">
-        <defs>
-          <filter id="glow"><feGaussianBlur stdDeviation="3" result="blur"/><feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
-        </defs>
-        <!-- Links -->
-        <line id="link12" x1="205" y1="92" x2="430" y2="92" stroke="#10b981" stroke-width="4" stroke-dasharray="8 6"/>
-        <line id="link23" x1="550" y1="92" x2="775" y2="92" stroke="#10b981" stroke-width="4" stroke-dasharray="8 6"/>
-        <!-- Animated Packet Pulses -->
-        <circle id="pkt12" cx="250" cy="92" r="6" fill="#38bdf8" filter="url(#glow)"/>
-        <circle id="pkt23" cx="620" cy="92" r="6" fill="#38bdf8" filter="url(#glow)"/>
-        <!-- Hop Labels -->
-        <text id="hop12Label" x="318" y="75" fill="#94a3b8" font-size="12" text-anchor="middle">Hop 1: -- ms</text>
-        <text id="hop23Label" x="662" y="75" fill="#94a3b8" font-size="12" text-anchor="middle">Hop 2: -- ms</text>
-
-        <!-- Node 1: Brain -->
-        <rect id="node1Box" x="35" y="42" width="170" height="100" rx="12" fill="#13203b" stroke="#38bdf8" stroke-width="2"/>
-        <text x="120" y="74" fill="#38bdf8" font-size="13" font-weight="bold" text-anchor="middle">SYSTEM 1: BRAIN</text>
-        <text x="120" y="95" fill="#e2e8f0" font-size="12" text-anchor="middle">Client-A / NOC Console</text>
-        <text id="ip1Label" x="120" y="116" fill="#94a3b8" font-size="11" text-anchor="middle">192.168.1.10 (ROG)</text>
-
-        <!-- Node 2: Error Controller -->
-        <rect id="node2Box" x="395" y="42" width="190" height="100" rx="12" fill="#13203b" stroke="#10b981" stroke-width="2"/>
-        <text x="490" y="74" fill="#10b981" font-size="13" font-weight="bold" text-anchor="middle">SYSTEM 2: CONTROLLER</text>
-        <text x="490" y="95" fill="#e2e8f0" font-size="12" text-anchor="middle">CoreRouter-B (Transit)</text>
-        <text id="ip2Label" x="490" y="116" fill="#94a3b8" font-size="11" text-anchor="middle">192.168.1.20 (Kubuntu)</text>
-
-        <!-- Node 3: Edge Target -->
-        <rect id="node3Box" x="775" y="42" width="170" height="100" rx="12" fill="#13203b" stroke="#10b981" stroke-width="2"/>
-        <text x="860" y="74" fill="#10b981" font-size="13" font-weight="bold" text-anchor="middle">SYSTEM 3: EDGE TARGET</text>
-        <text x="860" y="95" fill="#e2e8f0" font-size="12" text-anchor="middle">Tower-402 / EdgeRouter-D</text>
-        <text id="ip3Label" x="860" y="116" fill="#94a3b8" font-size="11" text-anchor="middle">192.168.1.30 (Victus)</text>
-      </svg>
-
-      <div class="metrics-grid">
-        <div class="metric-box"><div class="label">Controller RTT</div><div class="val" id="mCtrlRtt">--</div></div>
-        <div class="metric-box"><div class="label">Edge End-to-End RTT</div><div class="val" id="mEdgeRtt">--</div></div>
-        <div class="metric-box"><div class="label">Edge Packet Loss</div><div class="val" id="mEdgeLoss">--</div></div>
-        <div class="metric-box"><div class="label">1472B DF MTU Probe</div><div class="val" id="mMtu">--</div></div>
-        <div class="metric-box"><div class="label">Telecom Port 8080</div><div class="val" id="mTcp8080">--</div></div>
-        <div class="metric-box"><div class="label">DNS Probe (Port 53)</div><div class="val" id="mDns">--</div></div>
-        <div class="metric-box"><div class="label">IP Forward / DHCP</div><div class="val" id="mFwdDhcp">--</div></div>
-        <div class="metric-box"><div class="label">Blast Radius</div><div class="val" id="mBlast">0%</div></div>
+  <div class="workspace">
+    <!-- LEFT SIDEBAR: 9 Telecom Alarms + Closed-Loop Workflow -->
+    <div class="panel">
+      <div class="panel-title"><span>TELECOM PROBES &amp; WORKFLOW</span></div>
+      <div class="tabs">
+        <button class="tab active" onclick="setCat('ALL', this)">ALL (9)</button>
+        <button class="tab" onclick="setCat('L1-L2', this)">L1–L2</button>
+        <button class="tab" onclick="setCat('L3-L4', this)">L3–L4</button>
+        <button class="tab" onclick="setCat('L7', this)">L7</button>
       </div>
+      <div class="alarm-list" id="alarmList"></div>
     </div>
 
-    <div class="grid-2">
-      <!-- Incident + RAG Playbook -->
-      <div class="card">
-        <h2>
-          <span>Active Incident &amp; Adaptive RAG Playbook</span>
-          <button id="autoSolveBtn" class="btn btn-solve" disabled onclick="triggerAutoSolve()">⚡ Auto-Solve Error</button>
-        </h2>
-        <div id="incidentPanel">
-          <p class="muted">No active faults detected. Inject an error on System 2 (Kubuntu) to begin a live troubleshooting mission.</p>
+    <!-- CENTER: Animated Isometric Network / Sequence Canvas + Bottom Flow & Terminal -->
+    <div class="center-col">
+      <div class="panel">
+        <div class="panel-title">
+          <div style="display:flex;gap:6px;">
+            <button id="btnNet" class="tab active" style="padding:4px 12px;" onclick="setCanvasMode('NETWORK')">NETWORK</button>
+            <button id="btnSeq" class="tab" style="padding:4px 12px;" onclick="setCanvasMode('SEQUENCE')">SEQUENCE</button>
+          </div>
+          <span style="font-size:0.75rem;color:var(--muted);" id="lastUpdated">Polling every 2s...</span>
+        </div>
+
+        <div class="canvas-wrap">
+          <!-- NETWORK ISOMETRIC SVG -->
+          <svg id="netSvg" viewBox="0 0 860 250" width="100%" height="100%">
+            <defs>
+              <pattern id="dotGrid" width="22" height="22" patternUnits="userSpaceOnUse">
+                <circle cx="4" cy="4" r="1.3" fill="#94a3b8" opacity="0.45"/>
+              </pattern>
+            </defs>
+            <rect width="860" height="250" fill="url(#dotGrid)"/>
+
+            <!-- Out-of-Band Control Arc -->
+            <path d="M 160 118 Q 300 22 430 118" fill="none" stroke="#0284c7" stroke-width="1.8" stroke-dasharray="4 4"/>
+            <text x="295" y="48" fill="#0284c7" font-size="11" font-family="monospace" font-weight="bold" text-anchor="middle">OOB Auto-Solve (:9100)</text>
+
+            <!-- Hop 1 & Hop 2 Links -->
+            <line id="link12" x1="195" y1="130" x2="380" y2="130" stroke="#059669" stroke-width="3" stroke-dasharray="7 5"/>
+            <line id="link23" x1="480" y1="130" x2="665" y2="130" stroke="#059669" stroke-width="3" stroke-dasharray="7 5"/>
+            <circle id="pkt12" cx="240" cy="130" r="5.5" fill="#1d4ed8"/>
+            <circle id="pkt23" cx="550" cy="130" r="5.5" fill="#059669"/>
+            <line id="dropBarrier" x1="572" y1="112" x2="572" y2="148" stroke="#dc2626" stroke-width="4" visibility="hidden"/>
+
+            <text id="hop12Label" x="288" y="114" fill="var(--muted)" font-size="11" font-family="monospace" text-anchor="middle">Hop 1: -- ms</text>
+            <text id="hop23Label" x="572" y="114" fill="var(--muted)" font-size="11" font-family="monospace" text-anchor="middle">Hop 2: -- ms</text>
+
+            <!-- Isometric Laptop 1 (Brain) -->
+            <g transform="translate(135,130)">
+              <polygon points="-42,10 8,-12 48,6 -2,28" fill="var(--panel)" stroke="#1d4ed8" stroke-width="2"/>
+              <polygon points="-38,6 -38,-32 10,-52 10,-14" fill="var(--panel)" stroke="#1d4ed8" stroke-width="2"/>
+              <circle cx="34" cy="-34" r="5" fill="#059669"/>
+              <text x="2" y="48" fill="var(--text)" font-size="12" font-weight="bold" text-anchor="middle">Laptop 1: Brain NOC</text>
+              <text id="ip1Label" x="2" y="64" fill="var(--muted)" font-size="10.5" font-family="monospace" text-anchor="middle">192.168.1.10 (ROG)</text>
+            </g>
+
+            <!-- Isometric Router 2 (Controller) -->
+            <g transform="translate(430,130)">
+              <polygon id="node2Top" points="-46,-6 0,-26 46,-6 0,14" fill="var(--panel)" stroke="#059669" stroke-width="2.2"/>
+              <polygon id="node2Body" points="-46,-6 0,14 46,-6 46,12 0,32 -46,12" fill="var(--panel)" stroke="#059669" stroke-width="2.2"/>
+              <line x1="12" y1="-18" x2="12" y2="-42" stroke="#1d4ed8" stroke-width="2"/>
+              <circle cx="12" cy="-45" r="3.5" fill="#1d4ed8"/>
+              <text x="0" y="52" fill="var(--text)" font-size="12" font-weight="bold" text-anchor="middle">Laptop 2: Controller</text>
+              <text id="ip2Label" x="0" y="68" fill="var(--muted)" font-size="10.5" font-family="monospace" text-anchor="middle">192.168.1.20 (Kubuntu)</text>
+            </g>
+
+            <!-- Isometric Tower 3 (Edge Target) -->
+            <g transform="translate(720,130)">
+              <polygon id="node3Top" points="-28,-34 4,-48 34,-34 2,-20" fill="var(--panel)" stroke="#059669" stroke-width="2"/>
+              <polygon points="-28,-34 2,-20 2,24 -28,10" fill="var(--panel)" stroke="#059669" stroke-width="2"/>
+              <polygon points="2,-20 34,-34 34,10 2,24" fill="var(--panel)" stroke="#059669" stroke-width="2"/>
+              <text x="2" y="48" fill="var(--text)" font-size="12" font-weight="bold" text-anchor="middle">Laptop 3: Edge Target</text>
+              <text id="ip3Label" x="2" y="64" fill="var(--muted)" font-size="10.5" font-family="monospace" text-anchor="middle">192.168.1.30 (Victus)</text>
+            </g>
+          </svg>
+
+          <!-- SEQUENCE DIAGRAM SVG -->
+          <svg id="seqSvg" viewBox="0 0 860 250" width="100%" height="100%" style="display:none;">
+            <rect width="860" height="250" fill="var(--panel-alt)"/>
+            <rect x="100" y="14" width="150" height="26" rx="5" fill="var(--panel)" stroke="#1d4ed8" stroke-width="1.5"/>
+            <text x="175" y="31" fill="var(--text)" font-size="11" font-weight="bold" text-anchor="middle">Brain (.10)</text>
+            <line x1="175" y1="42" x2="175" y2="236" stroke="var(--border)" stroke-dasharray="4 4"/>
+
+            <rect x="355" y="14" width="150" height="26" rx="5" fill="var(--panel)" stroke="#059669" stroke-width="1.5"/>
+            <text x="430" y="31" fill="var(--text)" font-size="11" font-weight="bold" text-anchor="middle">Controller (.20)</text>
+            <line x1="430" y1="42" x2="430" y2="236" stroke="var(--border)" stroke-dasharray="4 4"/>
+
+            <rect x="610" y="14" width="150" height="26" rx="5" fill="var(--panel)" stroke="#059669" stroke-width="1.5"/>
+            <text x="685" y="31" fill="var(--text)" font-size="11" font-weight="bold" text-anchor="middle">Edge Tower (.30)</text>
+            <line x1="685" y1="42" x2="685" y2="236" stroke="var(--border)" stroke-dasharray="4 4"/>
+
+            <line x1="175" y1="78" x2="430" y2="78" stroke="#0284c7" stroke-width="2"/>
+            <text x="302" y="70" fill="var(--text)" font-size="10.5" font-family="monospace" text-anchor="middle">GET /health (:9100) [OOB]</text>
+
+            <line id="seqProbeLine" x1="175" y1="126" x2="685" y2="126" stroke="#059669" stroke-width="2"/>
+            <text id="seqProbeTxt" x="430" y="118" fill="var(--text)" font-size="10.5" font-family="monospace" text-anchor="middle">ICMP / DF-1472 / TCP 8080 / DNS 53 Probes</text>
+
+            <line id="seqReplyLine" x1="685" y1="172" x2="175" y2="172" stroke="#059669" stroke-width="2" stroke-dasharray="5 3"/>
+            <text id="seqReplyTxt" x="430" y="164" fill="var(--text)" font-size="10.5" font-family="monospace" text-anchor="middle">Healthy Ack / Edge Telemetry</text>
+
+            <line x1="175" y1="216" x2="430" y2="216" stroke="#7c3aed" stroke-width="2"/>
+            <text x="302" y="208" fill="var(--text)" font-size="10.5" font-family="monospace" text-anchor="middle">POST /heal/{code} (Auto-Solve + Verify)</text>
+          </svg>
         </div>
       </div>
 
-      <!-- Mode A: Guided Manual Solve NOC CLI + RAG Query -->
-      <div style="display:grid;gap:16px;">
-        <div class="card">
-          <h2><span>Mode A: Guided Manual Solve (NOC CLI → System 2)</span></h2>
+      <!-- BOTTOM SPLIT: Live Packet Flow + NOC CLI & RAG Terminal -->
+      <div class="bottom-split">
+        <div class="panel">
+          <div class="panel-title"><span>LIVE PACKET FLOW &amp; TICKETS</span></div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>NO.</th><th>TIME</th><th>SRC</th><th>DST</th><th>PROTO</th><th>INFO</th></tr></thead>
+              <tbody id="pktRows"><tr><td colspan="6" style="color:var(--muted);">Waiting for probe frames...</td></tr></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-title"><span>NOC CLI TERMINAL &amp; MANUAL RAG</span></div>
           <div class="cli-chips">
             <button class="chip" onclick="sendCli('show faults')">show faults</button>
             <button class="chip" onclick="sendCli('show interface')">show interface</button>
@@ -1908,51 +1955,95 @@ app = create_brain_app()
             <button class="chip" onclick="sendCli('reset all')">reset all</button>
           </div>
           <div class="cli-row">
-            <input id="cliInput" type="text" placeholder="Type command (e.g. fix CFG-MTU-MISMATCH-010)" onkeydown="if(event.key==='Enter')sendCli()" />
-            <button class="btn" onclick="sendCli()">Run</button>
+            <input id="cliInput" type="text" placeholder="CLI (fix CODE) or RAG symptom query..." onkeydown="if(event.key==='Enter')sendCli()" />
+            <button class="btn" onclick="sendCli()">CLI</button>
+            <button class="btn" onclick="queryRag()">RAG</button>
           </div>
-          <pre id="cliOutput" class="terminal">NOC CLI ready. Click a diagnostic chip or type a fix command...</pre>
-        </div>
-
-        <div class="card">
-          <h2><span>Manual RAG Knowledge Lookup (Hybrid BM25 + Vector + RRF)</span></h2>
-          <div class="cli-row">
-            <input id="ragInput" type="text" placeholder="Describe symptom (e.g. large packets fail while small ping works)" onkeydown="if(event.key==='Enter')queryRag()" />
-            <button class="btn" onclick="queryRag()">Search KB</button>
-          </div>
-          <pre id="ragOutput" class="terminal">Enter any telecom symptom or alarm code to test Adaptive RAG retrieval...</pre>
+          <pre id="cliOutput" class="terminal">NOC Terminal ready. Run CLI commands on System 2 or query Hybrid RAG...</pre>
         </div>
       </div>
     </div>
 
-    <!-- Ticket History & Scoreboard -->
-    <div class="card">
-      <h2><span>Incident Ticket Log &amp; Game Scoreboard (SQLite WAL)</span></h2>
-      <table>
-        <thead>
-          <tr>
-            <th>Ticket</th><th>Alarm Code</th><th>OSI Layer</th><th>Severity</th>
-            <th>Blast Radius</th><th>Status</th><th>Mode</th><th>MTTR</th><th>Score</th>
-          </tr>
-        </thead>
-        <tbody id="ticketRows">
-          <tr><td colspan="9" class="muted">No tickets logged yet.</td></tr>
-        </tbody>
-      </table>
+    <!-- RIGHT INSPECTOR: Overview + Live Specs + RAG Diagnosis + Auto-Solve -->
+    <div class="panel">
+      <div class="panel-title"><span>AI RESOLVER OVERVIEW</span></div>
+      <div class="right-scroll">
+        <div class="spec-grid">
+          <div class="spec-box"><div class="k">Controller RTT</div><div class="v" id="mCtrlRtt">--</div></div>
+          <div class="spec-box"><div class="k">Edge RTT</div><div class="v" id="mEdgeRtt">--</div></div>
+          <div class="spec-box"><div class="k">Edge Loss</div><div class="v" id="mEdgeLoss">--</div></div>
+          <div class="spec-box"><div class="k">1472B DF MTU</div><div class="v" id="mMtu">--</div></div>
+          <div class="spec-box"><div class="k">TCP 8080 / DNS</div><div class="v" id="mTcpDns">--</div></div>
+          <div class="spec-box"><div class="k">Blast Radius</div><div class="v" id="mBlast">0%</div></div>
+        </div>
+
+        <button id="autoSolveBtn" class="btn btn-solve" disabled onclick="triggerAutoSolve()">⚡ Auto-Solve Error</button>
+
+        <div id="incidentPanel" style="margin-top:10px;">
+          <p style="color:var(--muted);">All multi-hop probes green. Inject any fault on System 2 (Kubuntu) to trigger root-cause correlation and Hybrid RAG fix guidance.</p>
+        </div>
+      </div>
     </div>
   </div>
 
   <script>
+    const CATALOG = [
+      {code:"LINK-DOWN-001", name:"Link Failure", osi:1, cat:"L1-L2"},
+      {code:"PKT-DROP-002", name:"Packet Loss (35%)", osi:2, cat:"L1-L2"},
+      {code:"LAT-HIGH-003", name:"High Latency (450ms)", osi:4, cat:"L3-L4"},
+      {code:"CONG-Q-004", name:"Congestion (256kbit)", osi:3, cat:"L3-L4"},
+      {code:"DNS-TIMEOUT-005", name:"DNS Timeout (53)", osi:7, cat:"L7"},
+      {code:"DHCP-EXHAUST-006", name:"DHCP Exhaust (67/68)", osi:7, cat:"L7"},
+      {code:"BGP-ROUTE-FLAP-007", name:"Route Flap (ip_fwd=0)", osi:3, cat:"L3-L4"},
+      {code:"IF-ADMIN-DOWN-009", name:"Admin Down (telecom0)", osi:1, cat:"L1-L2"},
+      {code:"CFG-MTU-MISMATCH-010", name:"MTU Mismatch (900)", osi:2, cat:"L1-L2"}
+    ];
+    let catFilter = 'ALL';
     let audioEnabled = true;
     let lastBeepTime = 0;
     let faultStartMs = null;
     let currentAlarm = null;
     let animPhase = 0;
     let animHealthy = true;
+    let pktSeq = 0;
+    const pktFeed = [];
+
+    function setCat(c, btn) {
+      catFilter = c;
+      document.querySelectorAll('.panel .tabs .tab').forEach(el => el.classList.remove('active'));
+      if (btn) btn.classList.add('active');
+      renderCatalog();
+    }
+
+    function renderCatalog() {
+      const box = document.getElementById('alarmList');
+      const items = CATALOG.filter(x => catFilter === 'ALL' || x.cat === catFilter);
+      box.innerHTML = items.map(x => {
+        const isAct = currentAlarm === x.code;
+        return `<div class="alarm-card ${isAct ? 'active' : ''}">
+          <div><strong>${isAct ? '🔴 ' : '🟢 '}${x.name}</strong></div>
+          <div style="font-size:0.72rem;color:var(--muted);">${x.code} • OSI L${x.osi}</div>
+          ${isAct ? `<ol class="step-list"><li>Wire probe detected anomaly</li><li>Correlated primary root on .20</li><li>RAG retrieved verified fix</li></ol>` : ''}
+        </div>`;
+      }).join('');
+    }
+    renderCatalog();
+
+    function setCanvasMode(mode) {
+      document.getElementById('netSvg').style.display = mode === 'NETWORK' ? 'block' : 'none';
+      document.getElementById('seqSvg').style.display = mode === 'SEQUENCE' ? 'block' : 'none';
+      document.getElementById('btnNet').classList.toggle('active', mode === 'NETWORK');
+      document.getElementById('btnSeq').classList.toggle('active', mode === 'SEQUENCE');
+    }
+
+    function toggleTheme() {
+      document.body.classList.toggle('dark');
+      document.getElementById('themeBtn').textContent = document.body.classList.contains('dark') ? '☀ Light' : '🌙 Dark';
+    }
 
     function toggleAudio() {
       audioEnabled = !audioEnabled;
-      document.getElementById('audioBtn').textContent = `Alarm Sound: ${audioEnabled ? 'ON' : 'OFF'}`;
+      document.getElementById('audioBtn').textContent = audioEnabled ? '🔊 Alarm ON' : '🔇 Muted';
     }
 
     function playDualToneAlarm() {
@@ -1963,26 +2054,19 @@ app = create_brain_app()
       try {
         const ctx = new (window.AudioContext || window.webkitAudioContext)();
         [880, 660].forEach((freq, idx) => {
-          const osc = ctx.createOscillator();
-          const gain = ctx.createGain();
-          osc.type = 'sine';
-          osc.frequency.value = freq;
-          gain.gain.value = 0.05;
-          osc.connect(gain);
-          gain.connect(ctx.destination);
-          const start = ctx.currentTime + idx * 0.16;
-          osc.start(start);
-          osc.stop(start + 0.14);
+          const osc = ctx.createOscillator(), gain = ctx.createGain();
+          osc.frequency.value = freq; gain.gain.value = 0.04;
+          osc.connect(gain); gain.connect(ctx.destination);
+          const s = ctx.currentTime + idx * 0.16;
+          osc.start(s); osc.stop(s + 0.14);
         });
       } catch (_) {}
     }
 
     function animatePackets() {
-      animPhase = (animPhase + (animHealthy ? 0.015 : 0.004)) % 1;
-      const p1 = document.getElementById('pkt12');
-      const p2 = document.getElementById('pkt23');
-      p1.setAttribute('cx', String(205 + animPhase * 190));
-      p2.setAttribute('cx', String(585 + animPhase * 190));
+      animPhase = (animPhase + (animHealthy ? 0.015 : 0.005)) % 1;
+      document.getElementById('pkt12').setAttribute('cx', String(195 + animPhase * 185));
+      document.getElementById('pkt23').setAttribute('cx', String(480 + animPhase * 185));
       if (faultStartMs !== null) {
         document.getElementById('mttrTimer').textContent = ((Date.now() - faultStartMs) / 1000).toFixed(1) + 's';
       }
@@ -1990,11 +2074,20 @@ app = create_brain_app()
     }
     requestAnimationFrame(animatePackets);
 
+    function pushPacket(src, dst, proto, info) {
+      pktSeq += 1;
+      const t = new Date().toTimeString().slice(0, 8);
+      pktFeed.unshift({ no: pktSeq, t, src, dst, proto, info });
+      if (pktFeed.length > 25) pktFeed.pop();
+      document.getElementById('pktRows').innerHTML = pktFeed.map(r =>
+        `<tr><td>${r.no}</td><td>${r.t}</td><td>${r.src}</td><td>${r.dst}</td><td>${r.proto}</td><td>${r.info}</td></tr>`
+      ).join('');
+    }
+
     async function fetchState() {
       try {
         const res = await fetch('/api/state');
-        const data = await res.json();
-        renderState(data);
+        renderState(await res.json());
       } catch (_) {}
     }
 
@@ -2005,6 +2098,7 @@ app = create_brain_app()
       const rag = data.rag_diagnosis;
       const sb = data.scoreboard || {};
       const ep = data.endpoints || {};
+
       if (ep.brain_ip) document.getElementById('ip1Label').textContent = `${ep.brain_ip} (ROG)`;
       if (ep.controller_ip) document.getElementById('ip2Label').textContent = `${ep.controller_ip} (Kubuntu)`;
       if (ep.edge_ip) document.getElementById('ip3Label').textContent = `${ep.edge_ip} (Victus)`;
@@ -2016,146 +2110,106 @@ app = create_brain_app()
       animHealthy = Boolean(corr.healthy);
       const pill = document.getElementById('statusPill');
       if (corr.healthy) {
-        pill.className = 'pill ok';
-        pill.textContent = 'NETWORK HEALTHY';
-        faultStartMs = null;
-        currentAlarm = null;
+        pill.className = 'pill ok'; pill.textContent = 'NETWORK HEALTHY';
+        faultStartMs = null; currentAlarm = null;
         document.getElementById('mttrTimer').textContent = '0.0s';
       } else {
-        pill.className = 'pill alert';
-        pill.textContent = `OUTAGE: ${corr.primary_alarm}`;
+        pill.className = 'pill alert'; pill.textContent = `OUTAGE: ${corr.primary_alarm}`;
         if (currentAlarm !== corr.primary_alarm) {
           currentAlarm = corr.primary_alarm;
           faultStartMs = Date.now();
           playDualToneAlarm();
+          pushPacket(ep.controller_ip || '.20', ep.edge_ip || '.30', 'ALARM', corr.primary_alarm);
         }
       }
+      renderCatalog();
 
-      // Topology colors
-      const link12Color = probe.ctrl_icmp_ok ? '#10b981' : '#ef4444';
-      const link23Color = corr.healthy ? '#10b981' : (probe.edge_icmp_ok ? '#f59e0b' : '#ef4444');
-      document.getElementById('link12').setAttribute('stroke', link12Color);
-      document.getElementById('link23').setAttribute('stroke', link23Color);
-      document.getElementById('node2Box').setAttribute('stroke', corr.healthy ? '#10b981' : '#ef4444');
-      document.getElementById('node3Box').setAttribute('stroke', (corr.secondary_alarms && corr.secondary_alarms.length) ? '#f59e0b' : '#10b981');
+      // Highlight OSI Layer 1-7
+      const activeCat = CATALOG.find(c => c.code === currentAlarm);
+      const osiTarget = activeCat ? activeCat.osi : 7;
+      document.querySelectorAll('#osiBar .osi-num').forEach(el => {
+        el.classList.remove('active', 'fault');
+        if (Number(el.dataset.l) === osiTarget) el.classList.add(corr.healthy ? 'active' : 'fault');
+      });
+
+      // SVG link states
+      const l12 = probe.ctrl_icmp_ok ? '#059669' : '#dc2626';
+      const l23 = corr.healthy ? '#059669' : (probe.edge_icmp_ok ? '#d97706' : '#dc2626');
+      document.getElementById('link12').setAttribute('stroke', l12);
+      document.getElementById('link23').setAttribute('stroke', l23);
+      document.getElementById('dropBarrier').setAttribute('visibility', probe.edge_icmp_ok ? 'hidden' : 'visible');
+      document.getElementById('node2Top').setAttribute('stroke', corr.healthy ? '#059669' : '#dc2626');
+      document.getElementById('node2Body').setAttribute('stroke', corr.healthy ? '#059669' : '#dc2626');
       document.getElementById('hop12Label').textContent = `Hop 1: ${probe.ctrl_rtt_ms != null ? probe.ctrl_rtt_ms.toFixed(0) + ' ms' : '--'}`;
       document.getElementById('hop23Label').textContent = `Hop 2: ${probe.edge_rtt_ms != null ? probe.edge_rtt_ms.toFixed(0) + ' ms' : 'TIMEOUT'}`;
 
-      // Telemetry boxes
+      document.getElementById('seqProbeLine').setAttribute('stroke', l23);
+      document.getElementById('seqReplyLine').setAttribute('stroke', l23);
+      document.getElementById('seqReplyTxt').textContent = corr.healthy ? '200 OK / Healthy Telemetry' : `Cascading Fault: ${corr.primary_alarm}`;
+
+      pushPacket(ep.brain_ip || '.10', ep.edge_ip || '.30', 'PROBE', `RTT=${probe.edge_rtt_ms ?? 'TO'}ms Loss=${probe.edge_loss_pct ?? 0}% DF1472=${probe.edge_df_1472_ok ? 'OK' : 'FAIL'}`);
+
+      // Metrics
       document.getElementById('mCtrlRtt').textContent = probe.ctrl_rtt_ms != null ? `${probe.ctrl_rtt_ms.toFixed(1)} ms` : (probe.ctrl_icmp_ok ? 'OK' : 'DOWN');
       document.getElementById('mEdgeRtt').textContent = probe.edge_rtt_ms != null ? `${probe.edge_rtt_ms.toFixed(1)} ms` : 'TIMEOUT';
       document.getElementById('mEdgeLoss').textContent = `${(probe.edge_loss_pct ?? 0).toFixed(0)}%`;
-      document.getElementById('mMtu').textContent = `${probe.edge_df_1472_ok ? 'PASS' : 'FAIL'} (MTU ${ctrl.wifi_mtu ?? '--'})`;
-      document.getElementById('mTcp8080').textContent = probe.ctrl_telecom_ok ? 'UP (8080)' : 'REFUSED';
-      document.getElementById('mDns').textContent = probe.dns_ok ? 'PASS (53)' : 'TIMEOUT';
-      document.getElementById('mFwdDhcp').textContent = `fwd=${ctrl.ip_forward ?? '--'} / dhcp=${ctrl.dhcp_pool_free ?? '--'}`;
+      document.getElementById('mMtu').textContent = `${probe.edge_df_1472_ok ? 'PASS' : 'FAIL'} (${ctrl.wifi_mtu ?? '--'})`;
+      document.getElementById('mTcpDns').textContent = `${probe.ctrl_telecom_ok ? '8080:UP' : '8080:ERR'} / ${probe.dns_ok ? '53:OK' : '53:TO'}`;
       document.getElementById('mBlast').textContent = `${corr.blast_radius_pct ?? 0}%`;
 
-      // Incident & RAG Playbook
       const solveBtn = document.getElementById('autoSolveBtn');
       const panel = document.getElementById('incidentPanel');
       if (corr.healthy || !rag) {
         solveBtn.disabled = true;
-        panel.innerHTML = `<p class="muted">All multi-hop probes are green. Inject any of the 9 errors on System 2 (Kubuntu) to trigger live root-cause detection and RAG guidance.</p>`;
+        panel.innerHTML = `<p style="color:var(--muted);">All multi-hop probes green. Inject any fault on System 2 (Kubuntu) to trigger root-cause correlation and Hybrid RAG fix guidance.</p>`;
       } else {
         solveBtn.disabled = Boolean(rag.abstained || !rag.auto_heal_available);
-        const stepsHtml = (rag.fix_steps || []).map(s => `<li>${s}</li>`).join('');
-        const citesHtml = (rag.citations || []).map(c =>
-          `<div class="cite"><strong>${c.source_id}</strong> (${c.vendor}) — ${c.title}<br><span class="muted">${c.excerpt}</span></div>`
-        ).join('');
-        const secHtml = (corr.secondary_alarms || []).length ? corr.secondary_alarms.join(', ') : 'None';
+        const steps = (rag.fix_steps || []).map(s => `<li>${s}</li>`).join('');
+        const cites = (rag.citations || []).map(c => `<div class="cite"><strong>${c.source_id}</strong> (${c.vendor})<br>${c.title}</div>`).join('');
         panel.innerHTML = `
-          <div style="margin-bottom:10px;">
-            <span class="badge open">${rag.alarm_code}</span>
-            <strong style="margin-left:8px;">${rag.title}</strong>
-            <span class="muted" style="margin-left:8px;">(${rag.osi_layer})</span>
+          <div><strong>${rag.alarm_code}</strong> — ${rag.title}</div>
+          <div style="font-size:0.75rem;color:var(--muted);margin:4px 0;">
+            Source: ${rag.source_node} | RAG: ${rag.path_used} (${(rag.confidence * 100).toFixed(0)}%)
           </div>
-          <div class="muted" style="margin-bottom:8px;">
-            <strong>Root Source:</strong> ${rag.source_node} &nbsp;|&nbsp;
-            <strong>Secondary Edge Alerts:</strong> ${secHtml}<br>
-            <strong>RAG Path:</strong> ${rag.path_used} &nbsp;|&nbsp;
-            <strong>Confidence:</strong> ${(rag.confidence * 100).toFixed(1)}% (${rag.latency_ms} ms)
-          </div>
-          <div><strong>Root Cause:</strong> ${rag.root_cause}</div>
-          <ol class="steps">${stepsHtml}</ol>
-          <div style="margin-top:8px;"><strong>Manual CLI Command:</strong> <code>${(rag.cli_commands || []).join('  |  ')}</code></div>
-          <div style="margin-top:12px;">${citesHtml}</div>
+          <div style="margin:6px 0;"><strong>Root Cause:</strong> ${rag.root_cause}</div>
+          <ol style="padding-left:18px;margin:6px 0;">${steps}</ol>
+          <div style="margin:6px 0;"><strong>Manual CLI:</strong> <code>${(rag.cli_commands || []).join(' | ')}</code></div>
+          ${cites}
         `;
-      }
-
-      // Scoreboard table
-      const tbody = document.getElementById('ticketRows');
-      const tickets = sb.tickets || [];
-      if (!tickets.length) {
-        tbody.innerHTML = '<tr><td colspan="9" class="muted">No tickets logged yet.</td></tr>';
-      } else {
-        tbody.innerHTML = tickets.map(t => `
-          <tr>
-            <td><strong>${t.ticket_ref}</strong></td>
-            <td><code>${t.alarm_code}</code></td>
-            <td>${t.osi_layer}</td>
-            <td>${t.severity}</td>
-            <td>${t.blast_radius_pct}%</td>
-            <td><span class="badge ${t.status === 'RESOLVED' ? 'resolved' : 'open'}">${t.status}</span></td>
-            <td>${t.resolution_mode || '--'}</td>
-            <td>${t.mttr_sec != null ? t.mttr_sec + 's' : '--'}</td>
-            <td>${t.points_awarded || 0}</td>
-          </tr>
-        `).join('');
       }
     }
 
     async function triggerAutoSolve() {
       const btn = document.getElementById('autoSolveBtn');
-      btn.disabled = true;
-      btn.textContent = 'Healing & Verifying...';
+      btn.disabled = true; btn.textContent = 'Healing & Verifying...';
       try {
-        const res = await fetch('/api/auto-solve', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ alarm_code: currentAlarm })
-        });
+        const res = await fetch('/api/auto-solve', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ alarm_code: currentAlarm }) });
         const data = await res.json();
-        document.getElementById('cliOutput').textContent =
-          `[AUTO-SOLVE] ${data.alarm_code} -> verified_healthy=${data.verified_healthy}\nTicket: ${JSON.stringify(data.ticket || {}, null, 2)}`;
+        document.getElementById('cliOutput').textContent = `[AUTO-SOLVE] ${data.alarm_code} -> verified_healthy=${data.verified_healthy}`;
         await fetchState();
-      } catch (err) {
-        document.getElementById('cliOutput').textContent = `[AUTO-SOLVE ERROR] ${err}`;
+      } catch (e) {
+        document.getElementById('cliOutput').textContent = `[ERROR] ${e}`;
       } finally {
         btn.textContent = '⚡ Auto-Solve Error';
       }
     }
 
-    async function sendCli(presetCmd) {
-      const input = document.getElementById('cliInput');
-      const cmd = presetCmd || input.value.trim();
+    async function sendCli(preset) {
+      const inp = document.getElementById('cliInput');
+      const cmd = preset || inp.value.trim();
       if (!cmd) return;
-      if (!presetCmd) input.value = '';
-      const outEl = document.getElementById('cliOutput');
-      try {
-        const res = await fetch('/api/cli', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ command: cmd })
-        });
-        const data = await res.json();
-        outEl.textContent = `> ${cmd}\n${data.output || JSON.stringify(data, null, 2)}`;
-        await fetchState();
-      } catch (err) {
-        outEl.textContent = `> ${cmd}\n[CLI ERROR] ${err}`;
-      }
+      if (!preset) inp.value = '';
+      const res = await fetch('/api/cli', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ command: cmd }) });
+      const data = await res.json();
+      document.getElementById('cliOutput').textContent = `> ${cmd}\n${data.output || JSON.stringify(data, null, 2)}`;
+      await fetchState();
     }
 
     async function queryRag() {
-      const q = document.getElementById('ragInput').value.trim();
+      const q = document.getElementById('cliInput').value.trim();
       if (!q) return;
-      const res = await fetch('/api/rag/query', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ query: q })
-      });
-      const data = await res.json();
-      document.getElementById('ragOutput').textContent = JSON.stringify(data, null, 2);
+      const res = await fetch('/api/rag/query', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ query: q }) });
+      document.getElementById('cliOutput').textContent = JSON.stringify(await res.json(), null, 2);
     }
 
     fetchState();
@@ -2166,7 +2220,7 @@ app = create_brain_app()
 '@ | Set-Content -Encoding UTF8 static\index.html
 
 @'
-"""OOP Desktop GUI App for System 1 (Brain NOC Controller & RAG Game — ASUS ROG Windows)."""
+"""Protocol-Explorer-Style Desktop GUI App for Laptop 1 (Brain NOC & RAG)."""
 
 from __future__ import annotations
 
@@ -2244,112 +2298,120 @@ class BrainProcessManager:
 
 
 class BrainDesktopApp:
-    """Tkinter Brain NOC launcher & live status monitor with auto-browser launch."""
+    """Protocol-Explorer-themed Tkinter launcher with animated 3-laptop canvas."""
 
     def __init__(self, root: tk.Tk) -> None:
         self.root = root
-        self.root.title("System 1 — Brain NOC & RAG Resolver (Desktop App)")
-        self.root.geometry("780x560")
-        self.root.configure(bg="#0b1120")
+        self.root.title("NOC Brain Explorer — System 1 (Desktop App)")
+        self.root.geometry("920x640")
+        self.root.configure(bg="#eef2f7")
         self._mgr = BrainProcessManager(PROJECT_ROOT)
         self._opened_browser = False
+        self._phase = 0.0
+        self._ctrl_up = False
+        self._edge_up = False
+        self._healthy = True
 
         self._build_ui()
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
+        self._animate()
         self._poll_loop()
 
     def _build_ui(self) -> None:
+        top = tk.Frame(self.root, bg="#ffffff", highlightbackground="#cbd5e1", highlightthickness=1)
+        top.pack(fill=tk.X, padx=12, pady=(10, 6))
+
         tk.Label(
-            self.root,
-            text="SYSTEM 1: BRAIN NOC CONTROLLER & RAG RESOLVER (192.168.1.10)",
-            font=("Segoe UI", 13, "bold"),
-            fg="#38bdf8",
-            bg="#0b1120",
-        ).pack(pady=(14, 6))
+            top,
+            text="NOC BRAIN EXPLORER — SYSTEM 1 (ASUS ROG • 192.168.1.10)",
+            font=("Segoe UI", 12, "bold"),
+            fg="#1d4ed8",
+            bg="#ffffff",
+        ).pack(side=tk.LEFT, padx=12, pady=10)
+
+        self.stop_btn = tk.Button(
+            top, text="⏹ STOP & RESTORE", font=("Segoe UI", 9, "bold"),
+            bg="#dc2626", fg="white", bd=0, padx=12, pady=7, cursor="hand2", command=self._on_stop,
+        )
+        self.stop_btn.pack(side=tk.RIGHT, padx=(4, 10), pady=8)
+
+        self.open_btn = tk.Button(
+            top, text="🌐 OPEN EXPLORER UI", font=("Segoe UI", 9, "bold"),
+            bg="#1d4ed8", fg="white", bd=0, padx=12, pady=7, cursor="hand2",
+            command=lambda: webbrowser.open(BASE_URL),
+        )
+        self.open_btn.pack(side=tk.RIGHT, padx=4, pady=8)
+
+        self.start_btn = tk.Button(
+            top, text="▶ START BRAIN NOC", font=("Segoe UI", 9, "bold"),
+            bg="#059669", fg="white", bd=0, padx=14, pady=7, cursor="hand2", command=self._on_start,
+        )
+        self.start_btn.pack(side=tk.RIGHT, padx=4, pady=8)
 
         self.status_banner = tk.Label(
             self.root,
-            text="STATUS: STOPPED (Click START BRAIN NOC to configure & launch)",
-            font=("Segoe UI", 11, "bold"),
-            fg="#e2e8f0",
-            bg="#1e293b",
-            pady=10,
-            width=74,
+            text="STATUS: STOPPED (Click ▶ START BRAIN NOC to configure static IP, RAG & Game Explorer)",
+            font=("Segoe UI", 10, "bold"), fg="#0f172a", bg="#e2e8f0", pady=8,
         )
-        self.status_banner.pack(padx=16, pady=6, fill=tk.X)
+        self.status_banner.pack(fill=tk.X, padx=12, pady=4)
 
-        btn_frame = tk.Frame(self.root, bg="#0b1120")
-        btn_frame.pack(pady=8)
-
-        self.start_btn = tk.Button(
-            btn_frame,
-            text="▶  START BRAIN NOC",
-            font=("Segoe UI", 11, "bold"),
-            bg="#059669",
-            fg="white",
-            activebackground="#047857",
-            padx=18,
-            pady=10,
-            bd=0,
-            cursor="hand2",
-            command=self._on_start,
+        self.canvas = tk.Canvas(
+            self.root, height=200, bg="#f8fafc", highlightbackground="#cbd5e1", highlightthickness=1
         )
-        self.start_btn.pack(side=tk.LEFT, padx=6)
-
-        self.open_btn = tk.Button(
-            btn_frame,
-            text="🌐  OPEN GAME DASHBOARD",
-            font=("Segoe UI", 11, "bold"),
-            bg="#0284c7",
-            fg="white",
-            activebackground="#0369a1",
-            padx=18,
-            pady=10,
-            bd=0,
-            cursor="hand2",
-            command=lambda: webbrowser.open(BASE_URL),
-        )
-        self.open_btn.pack(side=tk.LEFT, padx=6)
-
-        self.stop_btn = tk.Button(
-            btn_frame,
-            text="⏹  STOP & RESTORE WIFI",
-            font=("Segoe UI", 11, "bold"),
-            bg="#dc2626",
-            fg="white",
-            activebackground="#b91c1c",
-            padx=18,
-            pady=10,
-            bd=0,
-            cursor="hand2",
-            command=self._on_stop,
-        )
-        self.stop_btn.pack(side=tk.LEFT, padx=6)
+        self.canvas.pack(fill=tk.X, padx=12, pady=4)
 
         self.metrics_lbl = tk.Label(
             self.root,
-            text="Controller: -- | Edge: -- | Active Alarm: NONE | Game Score: 0 | Resolved: 0",
-            font=("Consolas", 10, "bold"),
-            fg="#cbd5e1",
-            bg="#111a2e",
-            pady=10,
-            padx=10,
+            text="Controller(.20): -- | Edge(.30): -- | Alarm: NONE | Score: 0 | Solved: 0",
+            font=("Consolas", 10, "bold"), fg="#1e293b", bg="#ffffff",
+            highlightbackground="#cbd5e1", highlightthickness=1, pady=8,
         )
-        self.metrics_lbl.pack(padx=16, pady=8, fill=tk.X)
+        self.metrics_lbl.pack(fill=tk.X, padx=12, pady=4)
 
         tk.Label(
-            self.root,
-            text="Brain Controller Setup & Server Log:",
-            font=("Segoe UI", 9, "bold"),
-            fg="#94a3b8",
-            bg="#0b1120",
-            anchor="w",
-        ).pack(padx=16, fill=tk.X)
+            self.root, text="BRAIN CONTROLLER SETUP & ACTIVITY TERMINAL:",
+            font=("Segoe UI", 8, "bold"), fg="#475569", bg="#eef2f7", anchor="w",
+        ).pack(fill=tk.X, padx=12)
 
         self.log_box = scrolledtext.ScrolledText(
-            self.root, bg="#070b14", fg="#a7f3d0", font=("Consolas", 9), height=16, bd=1
+            self.root, bg="#0f172a", fg="#a7f3d0", font=("Consolas", 9), height=11, bd=1
         )
-        self.log_box.pack(padx=16, pady=(4, 14), fill=tk.BOTH, expand=True)
+        self.log_box.pack(fill=tk.BOTH, expand=True, padx=12, pady=(2, 12))
+
+    def _animate(self) -> None:
+        c = self.canvas
+        c.delete("all")
+        w = max(700, c.winfo_width())
+        y = 95
+        x1, x2, x3 = w * 0.18, w * 0.50, w * 0.82
+
+        for gx in range(18, w, 24):
+            for gy in range(18, 195, 24):
+                c.create_oval(gx - 1, gy - 1, gx + 1, gy + 1, fill="#cbd5e1", outline="")
+
+        l12 = "#059669" if self._ctrl_up else "#94a3b8"
+        l23 = "#059669" if (self._edge_up and self._healthy) else ("#dc2626" if not self._healthy else "#94a3b8")
+        c.create_line(x1 + 45, y, x2 - 45, y, fill=l12, width=3, dash=(6, 4))
+        c.create_line(x2 + 45, y, x3 - 45, y, fill=l23, width=3, dash=(6, 4))
+
+        if self._mgr.is_running:
+            self._phase = (self._phase + 0.03) % 1.0
+            px1 = (x1 + 45) + self._phase * ((x2 - 45) - (x1 + 45))
+            c.create_oval(px1 - 5, y - 5, px1 + 5, y + 5, fill="#1d4ed8", outline="")
+            px2 = (x2 + 45) + self._phase * ((x3 - 45) - (x2 + 45))
+            c.create_oval(px2 - 5, y - 5, px2 + 5, y + 5, fill=l23, outline="")
+
+        nodes = [
+            (x1, "Laptop 1: Brain NOC", "192.168.1.10", "#1d4ed8"),
+            (x2, "Laptop 2: Controller", "192.168.1.20", "#059669" if self._ctrl_up else "#64748b"),
+            (x3, "Laptop 3: Edge Target", "192.168.1.30", "#059669" if self._edge_up else "#64748b"),
+        ]
+        for nx, title, ip, col in nodes:
+            c.create_rectangle(nx - 62, y - 28, nx + 62, y + 28, fill="#ffffff", outline=col, width=2)
+            c.create_text(nx, y - 7, text=title, fill="#0f172a", font=("Segoe UI", 9, "bold"))
+            c.create_text(nx, y + 12, text=ip, fill="#475569", font=("Consolas", 8))
+
+        self.root.after(45, self._animate)
 
     def _log(self, msg: str) -> None:
         self.root.after(0, lambda: (self.log_box.insert(tk.END, msg + "\n"), self.log_box.see(tk.END)))
@@ -2360,12 +2422,12 @@ class BrainDesktopApp:
     def _on_start(self) -> None:
         self.start_btn.config(state=tk.DISABLED)
         self._opened_browser = False
-        self._log("[START] Configuring static IP 192.168.1.10, firewall, route, and RAG packages...")
+        self._log("[START] Configuring static IP 192.168.1.10, firewall, route, and packages...")
 
         def worker() -> None:
             try:
                 self._mgr.run_ps_script("setup_windows.ps1", self._log)
-                self._log("[LAUNCH] Starting Brain NOC & RAG Server on http://127.0.0.1:8000 ...")
+                self._log("[LAUNCH] Starting Brain NOC Explorer on http://127.0.0.1:8000 ...")
                 self._mgr.start_server(self._log)
             except Exception as exc:
                 self._log(f"[ERROR] {exc}")
@@ -2380,7 +2442,7 @@ class BrainDesktopApp:
 
         def cleanup() -> None:
             self._mgr.run_ps_script("reset_network.ps1", self._log)
-            self._set_banner("STATUS: STOPPED & WIFI RESTORED", "#1e293b", "#e2e8f0")
+            self._set_banner("STATUS: STOPPED & WIFI RESTORED", "#e2e8f0", "#0f172a")
 
         threading.Thread(target=cleanup, daemon=True).start()
 
@@ -2396,28 +2458,31 @@ class BrainDesktopApp:
                 corr = data.get("correlation") or {}
                 probe = data.get("probe") or {}
                 sb = data.get("scoreboard") or {}
-                healthy = bool(corr.get("healthy", True))
+                self._healthy = bool(corr.get("healthy", True))
+                self._ctrl_up = bool(probe.get("ctrl_icmp_ok"))
+                self._edge_up = bool(probe.get("edge_icmp_ok"))
                 alarm = corr.get("primary_alarm") or "NONE"
-                c_txt = "UP" if probe.get("ctrl_icmp_ok") else "DOWN"
-                e_txt = "UP" if probe.get("edge_icmp_ok") else "DOWN"
 
-                if healthy:
-                    self._set_banner("BRAIN NOC ACTIVE — NETWORK HEALTHY (Dashboard: :8000)", "#065f46")
+                if self._healthy:
+                    self._set_banner("BRAIN NOC ACTIVE — NETWORK HEALTHY (Dashboard: http://127.0.0.1:8000)", "#059669")
                 else:
-                    self._set_banner(f"OUTAGE DETECTED: {alarm} (Click OPEN GAME DASHBOARD to solve!)", "#991b1b")
+                    self._set_banner(f"OUTAGE DETECTED: {alarm} (Click 🌐 OPEN EXPLORER UI to solve!)", "#dc2626")
 
                 self.root.after(
                     0,
                     lambda: self.metrics_lbl.config(
                         text=(
-                            f"Controller(.20): {c_txt} | Edge(.30): {e_txt} | "
-                            f"Alarm: {alarm} | Score: {sb.get('total_score', 0)} | Resolved: {sb.get('resolved_count', 0)}"
+                            f"Controller(.20): {'UP' if self._ctrl_up else 'DOWN'} | "
+                            f"Edge(.30): {'UP' if self._edge_up else 'DOWN'} | "
+                            f"Alarm: {alarm} | Score: {sb.get('total_score', 0)} | Solved: {sb.get('resolved_count', 0)}"
                         )
                     ),
                 )
             except Exception:
+                self._ctrl_up = False
+                self._edge_up = False
                 if not self._mgr.is_running:
-                    self._set_banner("STATUS: STOPPED (Click START BRAIN NOC to configure & launch)", "#1e293b", "#e2e8f0")
+                    self._set_banner("STATUS: STOPPED (Click ▶ START BRAIN NOC to configure & launch)", "#e2e8f0", "#0f172a")
 
         threading.Thread(target=fetch, daemon=True).start()
         self.root.after(1500, self._poll_loop)
@@ -2520,6 +2585,34 @@ if ($wifi) {
 route delete $edgeIp 2>$null | Out-Null
 Write-Host "Removed static host route ($edgeIp)." -ForegroundColor Green
 '@ | Set-Content -Encoding UTF8 reset_network.ps1
+
+@'
+# Run in PowerShell on Laptop 1 (ASUS ROG) to test and create Desktop App shortcut
+$ErrorActionPreference = "Stop"
+Set-Location $PSScriptRoot
+
+Write-Host "[1/3] Ensuring Python virtual environment and packages..." -ForegroundColor Cyan
+if (-not (Test-Path ".venv\Scripts\pytest.exe")) {
+    if (-not (Test-Path ".venv")) { python -m venv .venv }
+    .\.venv\Scripts\python -m pip install --upgrade pip
+    .\.venv\Scripts\pip install -r requirements.txt
+}
+
+Write-Host "[2/3] Running System 1 automated tests..." -ForegroundColor Cyan
+.\.venv\Scripts\python -m pytest -v
+
+Write-Host "[3/3] Tests passed! Creating Desktop App shortcut..." -ForegroundColor Green
+$desktop = [Environment]::GetFolderPath("Desktop")
+$lnkPath = Join-Path $desktop "System1_Brain_NOC_App.lnk"
+$wsh = New-Object -ComObject WScript.Shell
+$sc = $wsh.CreateShortcut($lnkPath)
+$sc.TargetPath = Join-Path $PSScriptRoot "Start_Brain_App.bat"
+$sc.WorkingDirectory = $PSScriptRoot
+$sc.Description = "System 1 - Brain NOC & RAG Resolver Desktop App"
+$sc.Save()
+
+Write-Host "Created Desktop App shortcut: $lnkPath" -ForegroundColor Green
+'@ | Set-Content -Encoding UTF8 run_tests_and_create_app.ps1
 
 @'
 @echo off

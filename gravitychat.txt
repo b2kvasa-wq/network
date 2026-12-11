@@ -141,3 +141,13 @@ Implemented in `laptop1_brain_app/src/rag_engine.py` (`HybridRAGEngine`):
   automatic Desktop App shortcut installers (`run_tests_and_create_app.sh` on Kubuntu and
   `run_tests_and_create_app.ps1` on Laptop 1 & Laptop 3), and created `gravitychat.txt`
   to persist full project memory on GitHub after every update.
+- [2026-12-12 Latest] Redesigned ALL THREE desktop apps into a unified "NOC Protocol
+  Explorer" blueprint theme (inspired by Protocol Explorer):
+  * Light Blueprint + Dark Theme toggle, OSI Layer 1-7 live indicator bar,
+  * Left Fault/Service Workflow Accordion Sidebar (with step-by-step flow),
+  * Center 30-60 FPS animated Isometric Network & Sequence Diagram Canvas,
+  * Right Overview Specs + Action Card, and
+  * Bottom Live Packet Flow Table alongside the Setup & Activity Terminal.
+  * Updated `laptop2_controller_app/controller_app.py` (`QPainter` isometric canvas),
+    `laptop1_brain_app/static/index.html` + `brain_desktop_app.py`, and
+    `laptop3_edge_app/edge_desktop_app.py`.
