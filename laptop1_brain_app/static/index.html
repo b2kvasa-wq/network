@@ -203,19 +203,19 @@
         <rect id="node1Box" x="35" y="42" width="170" height="100" rx="12" fill="#13203b" stroke="#38bdf8" stroke-width="2"/>
         <text x="120" y="74" fill="#38bdf8" font-size="13" font-weight="bold" text-anchor="middle">SYSTEM 1: BRAIN</text>
         <text x="120" y="95" fill="#e2e8f0" font-size="12" text-anchor="middle">Client-A / NOC Console</text>
-        <text x="120" y="116" fill="#94a3b8" font-size="11" text-anchor="middle">192.168.1.10 (ROG)</text>
+        <text id="ip1Label" x="120" y="116" fill="#94a3b8" font-size="11" text-anchor="middle">192.168.1.10 (ROG)</text>
 
         <!-- Node 2: Error Controller -->
         <rect id="node2Box" x="395" y="42" width="190" height="100" rx="12" fill="#13203b" stroke="#10b981" stroke-width="2"/>
         <text x="490" y="74" fill="#10b981" font-size="13" font-weight="bold" text-anchor="middle">SYSTEM 2: CONTROLLER</text>
         <text x="490" y="95" fill="#e2e8f0" font-size="12" text-anchor="middle">CoreRouter-B (Transit)</text>
-        <text x="490" y="116" fill="#94a3b8" font-size="11" text-anchor="middle">192.168.1.20 (Kubuntu)</text>
+        <text id="ip2Label" x="490" y="116" fill="#94a3b8" font-size="11" text-anchor="middle">192.168.1.20 (Kubuntu)</text>
 
         <!-- Node 3: Edge Target -->
         <rect id="node3Box" x="775" y="42" width="170" height="100" rx="12" fill="#13203b" stroke="#10b981" stroke-width="2"/>
         <text x="860" y="74" fill="#10b981" font-size="13" font-weight="bold" text-anchor="middle">SYSTEM 3: EDGE TARGET</text>
         <text x="860" y="95" fill="#e2e8f0" font-size="12" text-anchor="middle">Tower-402 / EdgeRouter-D</text>
-        <text x="860" y="116" fill="#94a3b8" font-size="11" text-anchor="middle">192.168.1.30 (Victus)</text>
+        <text id="ip3Label" x="860" y="116" fill="#94a3b8" font-size="11" text-anchor="middle">192.168.1.30 (Victus)</text>
       </svg>
 
       <div class="metrics-grid">
@@ -351,6 +351,10 @@
       const ctrl = data.controller_health || {};
       const rag = data.rag_diagnosis;
       const sb = data.scoreboard || {};
+      const ep = data.endpoints || {};
+      if (ep.brain_ip) document.getElementById('ip1Label').textContent = `${ep.brain_ip} (ROG)`;
+      if (ep.controller_ip) document.getElementById('ip2Label').textContent = `${ep.controller_ip} (Kubuntu)`;
+      if (ep.edge_ip) document.getElementById('ip3Label').textContent = `${ep.edge_ip} (Victus)`;
 
       document.getElementById('lastUpdated').textContent = `Updated: ${data.timestamp || '--'}`;
       document.getElementById('scoreVal').textContent = sb.total_score ?? 0;

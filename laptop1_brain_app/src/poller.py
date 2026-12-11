@@ -55,9 +55,9 @@ class WireProbeRunner:
         return rtt_ms, loss_pct
 
     def _ping_host(self, ip: str) -> tuple[bool, float | None, float]:
-        cmd = ["ping", "-n", "3", "-w", "700", ip] if self._is_win else ["ping", "-c", "3", "-W", "1", ip]
+        cmd = ["ping", "-n", "4", "-w", "1200", ip] if self._is_win else ["ping", "-c", "4", "-W", "2", ip]
         try:
-            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=5, check=False)
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=8, check=False)
             rtt, loss = self._parse_ping(proc.stdout or "", proc.returncode)
             return loss < 100.0, rtt, loss
         except (OSError, subprocess.SubprocessError):

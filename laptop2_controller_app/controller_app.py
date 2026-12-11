@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from PyQt6.QtCore import Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QFont
+from PyQt6.QtGui import QCloseEvent, QFont
 from PyQt6.QtWidgets import (
     QApplication,
     QGridLayout,
@@ -313,6 +313,13 @@ class ErrorControllerWindow(QMainWindow):
                 btn.setStyleSheet("background-color: #991b1b; border: 2px solid #f87171; color: #fff;")
             else:
                 btn.setStyleSheet("background-color: #13203b; border: 1px solid #10b981; color: #e2e8f0;")
+
+    def closeEvent(self, event: QCloseEvent) -> None:
+        try:
+            self._api.shutdown()
+        except Exception:
+            pass
+        event.accept()
 
 
 def main() -> int:

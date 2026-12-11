@@ -201,9 +201,9 @@ class EdgeProbeMonitor:
 
     def _ping_once(self) -> tuple[float | None, float]:
         is_win = platform.system().lower().startswith("win")
-        cmd = ["ping", "-n", "3", "-w", "900", self._brain_ip] if is_win else ["ping", "-c", "3", "-W", "1", self._brain_ip]
+        cmd = ["ping", "-n", "4", "-w", "1200", self._brain_ip] if is_win else ["ping", "-c", "4", "-W", "2", self._brain_ip]
         try:
-            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=6, check=False)
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=8, check=False)
             return parse_ping_output(proc.stdout or "", proc.returncode)
         except (OSError, subprocess.SubprocessError):
             return None, 100.0

@@ -1,4 +1,11 @@
 # Run in PowerShell as Administrator after the demo to restore normal DHCP Wi-Fi
+Set-Location $PSScriptRoot
+$edgeIp = "192.168.1.30"
+if (Test-Path "config.env") {
+    Get-Content "config.env" | ForEach-Object {
+        if ($_ -match "^\s*EDGE_IP\s*=\s*(.+?)\s*$") { $edgeIp = $matches[1] }
+    }
+}
 $wifi = Get-NetAdapter | Where-Object { $_.Status -eq "Up" -and $_.InterfaceDescription -match "Wi-Fi|Wireless|WLAN|802\.11" } | Select-Object -First 1
 if (-not $wifi) {
     $wifi = Get-NetAdapter | Where-Object { $_.Status -eq "Up" -and $_.Name -notmatch "Loopback|vEthernet|Bluetooth" } | Select-Object -First 1
@@ -9,5 +16,5 @@ if ($wifi) {
     netsh interface ip set dns name="$ifName" dhcp
     Write-Host "Restored DHCP on $ifName." -ForegroundColor Green
 }
-route delete 192.168.1.30 2>$null | Out-Null
-Write-Host "Removed static host route." -ForegroundColor Green
+route delete $edgeIp 2>$null | Out-Null
+Write-Host "Removed static host route ($edgeIp)." -ForegroundColor Green

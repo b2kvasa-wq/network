@@ -1253,9 +1253,9 @@ class WireProbeRunner:
         return rtt_ms, loss_pct
 
     def _ping_host(self, ip: str) -> tuple[bool, float | None, float]:
-        cmd = ["ping", "-n", "3", "-w", "700", ip] if self._is_win else ["ping", "-c", "3", "-W", "1", ip]
+        cmd = ["ping", "-n", "4", "-w", "1200", ip] if self._is_win else ["ping", "-c", "4", "-W", "2", ip]
         try:
-            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=5, check=False)
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=8, check=False)
             rtt, loss = self._parse_ping(proc.stdout or "", proc.returncode)
             return loss < 100.0, rtt, loss
         except (OSError, subprocess.SubprocessError):
@@ -1856,19 +1856,19 @@ app = create_brain_app()
         <rect id="node1Box" x="35" y="42" width="170" height="100" rx="12" fill="#13203b" stroke="#38bdf8" stroke-width="2"/>
         <text x="120" y="74" fill="#38bdf8" font-size="13" font-weight="bold" text-anchor="middle">SYSTEM 1: BRAIN</text>
         <text x="120" y="95" fill="#e2e8f0" font-size="12" text-anchor="middle">Client-A / NOC Console</text>
-        <text x="120" y="116" fill="#94a3b8" font-size="11" text-anchor="middle">192.168.1.10 (ROG)</text>
+        <text id="ip1Label" x="120" y="116" fill="#94a3b8" font-size="11" text-anchor="middle">192.168.1.10 (ROG)</text>
 
         <!-- Node 2: Error Controller -->
         <rect id="node2Box" x="395" y="42" width="190" height="100" rx="12" fill="#13203b" stroke="#10b981" stroke-width="2"/>
         <text x="490" y="74" fill="#10b981" font-size="13" font-weight="bold" text-anchor="middle">SYSTEM 2: CONTROLLER</text>
         <text x="490" y="95" fill="#e2e8f0" font-size="12" text-anchor="middle">CoreRouter-B (Transit)</text>
-        <text x="490" y="116" fill="#94a3b8" font-size="11" text-anchor="middle">192.168.1.20 (Kubuntu)</text>
+        <text id="ip2Label" x="490" y="116" fill="#94a3b8" font-size="11" text-anchor="middle">192.168.1.20 (Kubuntu)</text>
 
         <!-- Node 3: Edge Target -->
         <rect id="node3Box" x="775" y="42" width="170" height="100" rx="12" fill="#13203b" stroke="#10b981" stroke-width="2"/>
         <text x="860" y="74" fill="#10b981" font-size="13" font-weight="bold" text-anchor="middle">SYSTEM 3: EDGE TARGET</text>
         <text x="860" y="95" fill="#e2e8f0" font-size="12" text-anchor="middle">Tower-402 / EdgeRouter-D</text>
-        <text x="860" y="116" fill="#94a3b8" font-size="11" text-anchor="middle">192.168.1.30 (Victus)</text>
+        <text id="ip3Label" x="860" y="116" fill="#94a3b8" font-size="11" text-anchor="middle">192.168.1.30 (Victus)</text>
       </svg>
 
       <div class="metrics-grid">
@@ -2004,6 +2004,10 @@ app = create_brain_app()
       const ctrl = data.controller_health || {};
       const rag = data.rag_diagnosis;
       const sb = data.scoreboard || {};
+      const ep = data.endpoints || {};
+      if (ep.brain_ip) document.getElementById('ip1Label').textContent = `${ep.brain_ip} (ROG)`;
+      if (ep.controller_ip) document.getElementById('ip2Label').textContent = `${ep.controller_ip} (Kubuntu)`;
+      if (ep.edge_ip) document.getElementById('ip3Label').textContent = `${ep.edge_ip} (Victus)`;
 
       document.getElementById('lastUpdated').textContent = `Updated: ${data.timestamp || '--'}`;
       document.getElementById('scoreVal').textContent = sb.total_score ?? 0;
@@ -2436,8 +2440,23 @@ if __name__ == "__main__":
 @'
 # Run in PowerShell as Administrator on ASUS ROG (System 1 - Brain)
 $ErrorActionPreference = "Stop"
+Set-Location $PSScriptRoot
 
 Write-Host "=== System 1 (Brain NOC Controller) Windows Setup ===" -ForegroundColor Cyan
+
+# Load BRAIN_IP, CONTROLLER_IP, EDGE_IP from config.env
+$cfg = @{}
+if (Test-Path "config.env") {
+    Get-Content "config.env" | ForEach-Object {
+        if ($_ -match "^\s*([^#=]+?)\s*=\s*(.+?)\s*$") {
+            $cfg[$matches[1]] = $matches[2]
+        }
+    }
+}
+$brainIp = if ($cfg["BRAIN_IP"]) { $cfg["BRAIN_IP"] } else { "192.168.1.10" }
+$ctrlIp  = if ($cfg["CONTROLLER_IP"]) { $cfg["CONTROLLER_IP"] } else { "192.168.1.20" }
+$edgeIp  = if ($cfg["EDGE_IP"]) { $cfg["EDGE_IP"] } else { "192.168.1.30" }
+$brainPort = if ($cfg["BRAIN_PORT"]) { $cfg["BRAIN_PORT"] } else { "8000" }
 
 $wifi = Get-NetAdapter | Where-Object { $_.Status -eq "Up" -and $_.InterfaceDescription -match "Wi-Fi|Wireless|WLAN|802\.11" } | Select-Object -First 1
 if (-not $wifi) {
@@ -2448,33 +2467,46 @@ if (-not $wifi) {
 }
 
 $ifName = $wifi.Name
-Write-Host "Detected active adapter: $ifName" -ForegroundColor Green
+$ipCfg = Get-NetIPConfiguration -InterfaceAlias $ifName -ErrorAction SilentlyContinue
+$gw = if ($ipCfg -and $ipCfg.IPv4DefaultGateway) { $ipCfg.IPv4DefaultGateway.NextHop } else { ($brainIp -replace "\.\d+$", ".1") }
 
-Write-Host "[1/4] Setting static IP 192.168.1.10 on $ifName..."
-netsh interface ip set address name="$ifName" static 192.168.1.10 255.255.255.0 192.168.1.1
+Write-Host "Adapter: $ifName | Static IP: $brainIp | Gateway: $gw" -ForegroundColor Green
+
+Write-Host "[1/4] Setting static IP $brainIp..."
+netsh interface ip set address name="$ifName" static $brainIp 255.255.255.0 $gw
 netsh interface ip set dns name="$ifName" static 8.8.8.8
 
-Write-Host "[2/4] Opening Windows Firewall for ICMP and Brain Dashboard port 8000..."
+Write-Host "[2/4] Opening Windows Firewall for ICMP and Brain Dashboard port $brainPort..."
 New-NetFirewallRule -DisplayName "NOC Brain ICMPv4" -Protocol ICMPv4 -IcmpType 8 -Direction Inbound -Action Allow -ErrorAction SilentlyContinue | Out-Null
-New-NetFirewallRule -DisplayName "NOC Brain Dashboard" -Protocol TCP -LocalPort 8000 -Direction Inbound -Action Allow -ErrorAction SilentlyContinue | Out-Null
+New-NetFirewallRule -DisplayName "NOC Brain Dashboard" -Protocol TCP -LocalPort $brainPort -Direction Inbound -Action Allow -ErrorAction SilentlyContinue | Out-Null
 
-Write-Host "[3/4] Adding static route to Edge Target (192.168.1.30) via Error Controller (192.168.1.20)..."
-route delete 192.168.1.30 2>$null | Out-Null
-route add 192.168.1.30 mask 255.255.255.255 192.168.1.20
+Write-Host "[3/4] Adding static route to Edge ($edgeIp) via Error Controller ($ctrlIp)..."
+route delete $edgeIp 2>$null | Out-Null
+route add $edgeIp mask 255.255.255.255 $ctrlIp
 
-Write-Host "[4/4] Creating Python virtual environment and installing packages..."
-Set-Location $PSScriptRoot
-if (-not (Test-Path ".venv")) {
-    python -m venv .venv
+Write-Host "[4/4] Checking Python virtual environment..."
+if (-not (Test-Path ".venv\Scripts\uvicorn.exe")) {
+    if (-not (Test-Path ".venv")) {
+        python -m venv .venv
+    }
+    .\.venv\Scripts\python -m pip install --upgrade pip
+    .\.venv\Scripts\pip install -r requirements.txt
+} else {
+    Write-Host ".venv already ready (skipping pip install)." -ForegroundColor DarkGray
 }
-.\.venv\Scripts\python -m pip install --upgrade pip
-.\.venv\Scripts\pip install -r requirements.txt
 
-Write-Host "`nSetup complete! Double-click or run start_brain.bat to launch Brain NOC Dashboard." -ForegroundColor Green
+Write-Host "`nSetup complete! Brain is ready." -ForegroundColor Green
 '@ | Set-Content -Encoding UTF8 setup_windows.ps1
 
 @'
 # Run in PowerShell as Administrator after the demo to restore normal DHCP Wi-Fi
+Set-Location $PSScriptRoot
+$edgeIp = "192.168.1.30"
+if (Test-Path "config.env") {
+    Get-Content "config.env" | ForEach-Object {
+        if ($_ -match "^\s*EDGE_IP\s*=\s*(.+?)\s*$") { $edgeIp = $matches[1] }
+    }
+}
 $wifi = Get-NetAdapter | Where-Object { $_.Status -eq "Up" -and $_.InterfaceDescription -match "Wi-Fi|Wireless|WLAN|802\.11" } | Select-Object -First 1
 if (-not $wifi) {
     $wifi = Get-NetAdapter | Where-Object { $_.Status -eq "Up" -and $_.Name -notmatch "Loopback|vEthernet|Bluetooth" } | Select-Object -First 1
@@ -2485,8 +2517,8 @@ if ($wifi) {
     netsh interface ip set dns name="$ifName" dhcp
     Write-Host "Restored DHCP on $ifName." -ForegroundColor Green
 }
-route delete 192.168.1.30 2>$null | Out-Null
-Write-Host "Removed static host route." -ForegroundColor Green
+route delete $edgeIp 2>$null | Out-Null
+Write-Host "Removed static host route ($edgeIp)." -ForegroundColor Green
 '@ | Set-Content -Encoding UTF8 reset_network.ps1
 
 @'
