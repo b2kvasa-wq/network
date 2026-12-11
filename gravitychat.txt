@@ -151,3 +151,8 @@ Implemented in `laptop1_brain_app/src/rag_engine.py` (`HybridRAGEngine`):
   * Updated `laptop2_controller_app/controller_app.py` (`QPainter` isometric canvas),
     `laptop1_brain_app/static/index.html` + `brain_desktop_app.py`, and
     `laptop3_edge_app/edge_desktop_app.py`.
+- [2026-12-12 Polish] Enhanced all 3 apps with Protocol-Explorer responsive grids,
+  continuous marching `- - - - -` dashed links, dashed `- - - - -` node containers
+  displaying BOTH original component names and active error names, clickable OSI 1-7
+  and alarm preview cards, 5-node isometric layout (Brain, Controller, Edge, DNS :53,
+  Telecom :8080), and Packet Flow playback controls (`1x/2x/0.5x`, `PLAY/PAUSE`, `STEP`, `CLEAR`).

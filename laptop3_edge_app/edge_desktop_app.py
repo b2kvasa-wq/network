@@ -76,16 +76,19 @@ class EdgeProcessManager:
 
 
 class EdgeDesktopApp:
-    """Protocol-Explorer-themed Desktop App for Laptop 3 (Edge Target Tower #402)."""
+    """Responsive Protocol-Explorer Desktop App for Laptop 3 (Edge Target Tower #402)."""
 
     def __init__(self, root: tk.Tk) -> None:
         self.root = root
         self.root.title("NOC Edge Explorer — System 3 (Tower #402)")
         self.root.geometry("1120x700")
+        self.root.minsize(880, 560)
         self._mgr = EdgeProcessManager(PROJECT_ROOT)
         self._dark = False
         self._view_mode = "NETWORK"
+        self._playing = True
         self._phase = 0.0
+        self._dash_offset = 0
         self._status = "STOPPED"
         self._alarm = "NONE"
         self._rtt_txt = "--"
@@ -100,14 +103,14 @@ class EdgeDesktopApp:
 
     def _build_ui(self) -> None:
         self.topbar = tk.Frame(self.root, bd=1, relief=tk.SOLID)
-        self.topbar.pack(fill=tk.X, padx=10, pady=(8, 6))
+        self.topbar.pack(fill=tk.X, padx=8, pady=(8, 4))
 
         self.title_lbl = tk.Label(
             self.topbar,
             text="NOC EDGE EXPLORER — SYSTEM 3 (HP VICTUS • 192.168.1.30)",
-            font=("Segoe UI", 12, "bold"),
+            font=("Segoe UI", 11, "bold"),
         )
-        self.title_lbl.pack(side=tk.LEFT, padx=12, pady=8)
+        self.title_lbl.pack(side=tk.LEFT, padx=10, pady=8)
 
         self.theme_btn = tk.Button(
             self.topbar, text="🌙 Dark", font=("Segoe UI", 9, "bold"),
@@ -131,21 +134,22 @@ class EdgeDesktopApp:
             self.root,
             text="STATUS: STOPPED (Click ▶ START EDGE TARGET to configure static IP & start services)",
             font=("Segoe UI", 10, "bold"),
-            pady=8,
+            pady=7,
         )
-        self.status_banner.pack(fill=tk.X, padx=10, pady=2)
+        self.status_banner.pack(fill=tk.X, padx=8, pady=2)
 
-        # 3-Column Body
+        # Responsive 3-Column Grid
         self.body = tk.Frame(self.root)
-        self.body.pack(fill=tk.BOTH, expand=True, padx=10, pady=6)
-        self.body.columnconfigure(1, weight=3)
-        self.body.rowconfigure(0, weight=2)
-        self.body.rowconfigure(1, weight=1)
+        self.body.pack(fill=tk.BOTH, expand=True, padx=8, pady=6)
+        self.body.columnconfigure(0, weight=1, minsize=220)
+        self.body.columnconfigure(1, weight=3, minsize=420)
+        self.body.columnconfigure(2, weight=1, minsize=220)
+        self.body.rowconfigure(0, weight=3)
+        self.body.rowconfigure(1, weight=2)
 
-        # LEFT PANEL: Edge Services & Cascading Workflow
-        self.left_panel = tk.Frame(self.body, bd=1, relief=tk.SOLID, width=250)
-        self.left_panel.grid(row=0, column=0, rowspan=2, sticky="nsew", padx=(0, 8))
-        self.left_panel.pack_propagate(False)
+        # LEFT PANEL
+        self.left_panel = tk.Frame(self.body, bd=1, relief=tk.SOLID)
+        self.left_panel.grid(row=0, column=0, rowspan=2, sticky="nsew", padx=(0, 6))
 
         self.left_hdr = tk.Label(self.left_panel, text="EDGE SUBSCRIBER SERVICES", font=("Segoe UI", 9, "bold"))
         self.left_hdr.pack(anchor="w", padx=10, pady=(10, 6))
@@ -158,8 +162,8 @@ class EdgeDesktopApp:
         ]
         self._svc_cards: list[tk.Frame] = []
         for title, desc in services:
-            card = tk.Frame(self.left_panel, bd=1, relief=tk.SOLID, padx=8, pady=6)
-            card.pack(fill=tk.X, padx=10, pady=4)
+            card = tk.Frame(self.left_panel, bd=1, relief=tk.SOLID, padx=8, pady=5)
+            card.pack(fill=tk.X, padx=8, pady=4)
             tk.Label(card, text=title, font=("Segoe UI", 8, "bold"), anchor="w").pack(fill=tk.X)
             tk.Label(card, text=desc, font=("Segoe UI", 7), anchor="w").pack(fill=tk.X)
             self._svc_cards.append(card)
@@ -174,7 +178,7 @@ class EdgeDesktopApp:
 
         # CENTER TOP: Network / Sequence Isometric Canvas
         self.center_panel = tk.Frame(self.body, bd=1, relief=tk.SOLID)
-        self.center_panel.grid(row=0, column=1, sticky="nsew", pady=(0, 8))
+        self.center_panel.grid(row=0, column=1, sticky="nsew", pady=(0, 6))
 
         c_bar = tk.Frame(self.center_panel)
         c_bar.pack(fill=tk.X, padx=8, pady=6)
@@ -183,13 +187,15 @@ class EdgeDesktopApp:
         self.net_btn.pack(side=tk.LEFT, padx=(0, 4))
         self.seq_btn.pack(side=tk.LEFT)
 
-        self.canvas = tk.Canvas(self.center_panel, height=250, highlightthickness=0)
+        self.play_btn = tk.Button(c_bar, text="⏸ PAUSE", font=("Segoe UI", 8, "bold"), padx=8, command=self._toggle_play)
+        self.play_btn.pack(side=tk.RIGHT)
+
+        self.canvas = tk.Canvas(self.center_panel, height=230, highlightthickness=0)
         self.canvas.pack(fill=tk.BOTH, expand=True, padx=8, pady=(0, 8))
 
-        # RIGHT PANEL: Edge Overview Specs
-        self.right_panel = tk.Frame(self.body, bd=1, relief=tk.SOLID, width=250)
-        self.right_panel.grid(row=0, column=2, rowspan=2, sticky="nsew", padx=(8, 0))
-        self.right_panel.pack_propagate(False)
+        # RIGHT PANEL
+        self.right_panel = tk.Frame(self.body, bd=1, relief=tk.SOLID)
+        self.right_panel.grid(row=0, column=2, rowspan=2, sticky="nsew", padx=(6, 0))
 
         self.right_hdr = tk.Label(self.right_panel, text="EDGE TELEMETRY OVERVIEW", font=("Segoe UI", 9, "bold"))
         self.right_hdr.pack(anchor="w", padx=10, pady=(10, 6))
@@ -214,8 +220,8 @@ class EdgeDesktopApp:
 
         self.pkt_tree = ttk.Treeview(self.bottom_panel, columns=("no", "time", "state", "rtt", "loss", "alarm"), show="headings", height=7)
         for col, title, width in (
-            ("no", "#", 34), ("time", "TIME", 68), ("state", "STATE", 66),
-            ("rtt", "RTT", 62), ("loss", "LOSS", 54), ("alarm", "EDGE ALARM", 120),
+            ("no", "#", 32), ("time", "TIME", 64), ("state", "STATE", 62),
+            ("rtt", "RTT", 56), ("loss", "LOSS", 48), ("alarm", "EDGE ALARM", 120),
         ):
             self.pkt_tree.heading(col, text=title)
             self.pkt_tree.column(col, width=width, anchor="w")
@@ -228,10 +234,23 @@ class EdgeDesktopApp:
 
     def _set_view(self, mode: str) -> None:
         self._view_mode = mode
+        self._update_tab_colors()
+
+    def _toggle_play(self) -> None:
+        self._playing = not self._playing
+        self.play_btn.config(text="⏸ PAUSE" if self._playing else "▶ PLAY")
 
     def _toggle_theme(self) -> None:
         self._dark = not self._dark
         self._apply_theme()
+
+    def _update_tab_colors(self) -> None:
+        acc = "#38bdf8" if self._dark else "#1d4ed8"
+        fg = "#0f172a" if self._dark else "#ffffff"
+        alt = "#090f1d" if self._dark else "#f8fafc"
+        norm_fg = "#e2e8f0" if self._dark else "#0f172a"
+        self.net_btn.configure(bg=acc if self._view_mode == "NETWORK" else alt, fg=fg if self._view_mode == "NETWORK" else norm_fg)
+        self.seq_btn.configure(bg=acc if self._view_mode == "SEQUENCE" else alt, fg=fg if self._view_mode == "SEQUENCE" else norm_fg)
 
     def _apply_theme(self) -> None:
         bg = "#0b1120" if self._dark else "#eef2f7"
@@ -251,6 +270,8 @@ class EdgeDesktopApp:
         self.specs_lbl.configure(bg=panel, fg=fg)
         self.canvas.configure(bg=alt)
         self.theme_btn.configure(text="☀ Light" if self._dark else "🌙 Dark", bg=alt, fg=fg)
+        self.play_btn.configure(bg=alt, fg=fg)
+        self._update_tab_colors()
         for card in self._svc_cards:
             card.configure(bg=alt)
             for child in card.winfo_children():
@@ -259,48 +280,52 @@ class EdgeDesktopApp:
     def _animate(self) -> None:
         c = self.canvas
         c.delete("all")
-        w = max(480, c.winfo_width())
-        h = max(210, c.winfo_height())
+        w = max(440, c.winfo_width())
+        h = max(200, c.winfo_height())
         dot_col = "#1e293b" if self._dark else "#cbd5e1"
         txt_col = "#e2e8f0" if self._dark else "#0f172a"
         card_bg = "#13203b" if self._dark else "#ffffff"
 
-        for gx in range(18, w, 24):
-            for gy in range(18, h, 24):
+        for gx in range(16, w, 22):
+            for gy in range(16, h, 22):
                 c.create_oval(gx - 1, gy - 1, gx + 1, gy + 1, fill=dot_col, outline="")
+
+        if self._playing:
+            spd = 0.012 if self._status == "SLOW" else 0.025
+            self._phase = (self._phase + spd) % 1.0
+            self._dash_offset = (self._dash_offset - 2) % 24
+
+        lcol = "#059669" if self._status == "UP" else ("#d97706" if self._status in ("SLOW", "DEGRADED") else ("#dc2626" if self._status == "DOWN" else "#3b82f6"))
 
         if self._view_mode == "SEQUENCE":
             lanes = [(w * 0.2, "Edge (.30)"), (w * 0.5, "Controller (.20)"), (w * 0.8, "Brain (.10)")]
             for lx, t in lanes:
                 c.create_rectangle(lx - 55, 14, lx + 55, 38, fill=card_bg, outline="#1d4ed8", width=1.5)
                 c.create_text(lx, 26, text=t, fill=txt_col, font=("Segoe UI", 8, "bold"))
-                c.create_line(lx, 40, lx, h - 14, fill="#64748b", dash=(4, 4))
-            lcol = "#059669" if self._status == "UP" else ("#d97706" if self._status in ("SLOW", "DEGRADED") else "#dc2626")
-            c.create_line(lanes[0][0], 85, lanes[2][0], 85, fill=lcol, width=2)
+                c.create_line(lx, 40, lx, h - 14, fill="#64748b", dash=(5, 4))
+            c.create_line(lanes[0][0], 85, lanes[2][0], 85, fill=lcol, width=2, dash=(6, 5), dashoffset=self._dash_offset)
             c.create_text(w * 0.5, 72, text=f"Upstream Ping ({self._rtt_txt}, Loss {self._loss:.0f}%)", fill=txt_col, font=("Consolas", 8))
-            c.create_line(lanes[2][0], 145, lanes[0][0], 145, fill=lcol, width=2, dash=(4, 3))
+            c.create_line(lanes[2][0], 145, lanes[0][0], 145, fill=lcol, width=2, dash=(6, 5), dashoffset=self._dash_offset)
             c.create_text(w * 0.5, 132, text=f"Edge Alarm: {self._alarm}", fill=txt_col, font=("Consolas", 8, "bold"))
         else:
-            y = h * 0.5
+            y = h * 0.52
             x1, x2, x3 = w * 0.18, w * 0.50, w * 0.82
-            lcol = "#059669" if self._status == "UP" else ("#d97706" if self._status in ("SLOW", "DEGRADED") else ("#dc2626" if self._status == "DOWN" else "#94a3b8"))
-            c.create_line(x1 + 48, y, x2 - 48, y, fill=lcol, width=3, dash=(6, 4))
-            c.create_line(x2 + 48, y, x3 - 48, y, fill=lcol, width=3, dash=(6, 4))
+            c.create_line(x1 + 60, y, x2 - 60, y, fill=lcol, width=2.5, dash=(6, 5), dashoffset=self._dash_offset)
+            c.create_line(x2 + 60, y, x3 - 60, y, fill=lcol, width=2.5, dash=(6, 5), dashoffset=self._dash_offset)
 
-            if self._mgr.is_running and self._status != "DOWN":
-                spd = 0.012 if self._status == "SLOW" else 0.028
-                self._phase = (self._phase + spd) % 1.0
-                px = (x1 + 48) + self._phase * ((x3 - 48) - (x1 + 48))
+            if self._status != "DOWN":
+                px = (x1 + 60) + self._phase * ((x3 - 60) - (x1 + 60))
                 c.create_oval(px - 5, y - 5, px + 5, y + 5, fill=lcol, outline="")
 
-            for nx, title, ip, col in (
-                (x1, "Tower #402 (Edge)", "192.168.1.30", lcol),
-                (x2, "Controller (Router)", "192.168.1.20", "#1d4ed8"),
-                (x3, "Brain NOC", "192.168.1.10", "#059669" if self._status == "UP" else lcol),
+            edge_sub = f"192.168.1.30 • {self._alarm}" if self._alarm != "NONE" else "192.168.1.30 • HEALTHY"
+            for nx, title, sub, col in (
+                (x1, "Tower #402 (Edge)", edge_sub, lcol),
+                (x2, "Controller (Router)", "192.168.1.20 • TRANSIT", "#1d4ed8"),
+                (x3, "Brain NOC", "192.168.1.10 • POLLER", "#059669" if self._status == "UP" else lcol),
             ):
-                c.create_rectangle(nx - 58, y - 26, nx + 58, y + 26, fill=card_bg, outline=col, width=2)
-                c.create_text(nx, y - 7, text=title, fill=txt_col, font=("Segoe UI", 8, "bold"))
-                c.create_text(nx, y + 11, text=ip, fill="#64748b", font=("Consolas", 8))
+                c.create_rectangle(nx - 66, y - 30, nx + 66, y + 30, fill=card_bg, outline=col, width=1.8, dash=(5, 4))
+                c.create_text(nx, y - 8, text=title, fill=txt_col, font=("Segoe UI", 8, "bold"))
+                c.create_text(nx, y + 11, text=sub, fill=col if "NONE" not in sub else "#64748b", font=("Consolas", 7))
 
         self.root.after(45, self._animate)
 
@@ -357,11 +382,12 @@ class EdgeDesktopApp:
                     self.specs_lbl.config(
                         text=f"STATUS   : {self._status}\nALARM    : {self._alarm}\nRTT      : {self._rtt_txt}\nLOSS     : {self._loss:.0f}%\nTCP 8080 : {t_up}\nUDP 53   : {d_up}"
                     )
-                    self._seq += 1
-                    self.pkt_tree.insert("", 0, values=(self._seq, datetime.now().strftime("%H:%M:%S"), self._status, self._rtt_txt, f"{self._loss:.0f}%", self._alarm))
-                    children = self.pkt_tree.get_children()
-                    if len(children) > 25:
-                        self.pkt_tree.delete(children[-1])
+                    if self._playing:
+                        self._seq += 1
+                        self.pkt_tree.insert("", 0, values=(self._seq, datetime.now().strftime("%H:%M:%S"), self._status, self._rtt_txt, f"{self._loss:.0f}%", self._alarm))
+                        children = self.pkt_tree.get_children()
+                        if len(children) > 25:
+                            self.pkt_tree.delete(children[-1])
 
                 self.root.after(0, update_widgets)
             except Exception:

@@ -34,129 +34,125 @@
       --term-fg: #a7f3d0;
     }
     * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
-      background: var(--bg);
-      color: var(--text);
-    }
+    body { margin: 0; font-family: "Segoe UI", system-ui, sans-serif; background: var(--bg); color: var(--text); }
+
+    @keyframes march { to { stroke-dashoffset: -22; } }
+    .flow-march { animation: march 0.8s linear infinite; }
+    .flow-paused { animation: none !important; }
+
     .topbar {
       display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
-      gap: 10px; padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--border);
+      gap: 8px; padding: 8px 14px; background: var(--panel); border-bottom: 1px solid var(--border);
     }
-    .brand h1 { margin: 0; font-size: 1.08rem; letter-spacing: 0.4px; }
-    .brand p { margin: 2px 0 0; font-size: 0.76rem; color: var(--muted); }
-    .osi-wrap { display: flex; flex-direction: column; gap: 3px; }
-    .osi-lbl { font-size: 0.66rem; font-weight: 700; color: var(--muted); letter-spacing: 0.5px; }
-    .osi-bar { display: flex; gap: 4px; }
+    .brand h1 { margin: 0; font-size: clamp(0.95rem, 1.2vw, 1.1rem); }
+    .brand p { margin: 1px 0 0; font-size: 0.74rem; color: var(--muted); }
+    .osi-wrap { display: flex; flex-direction: column; gap: 2px; }
+    .osi-lbl { font-size: 0.64rem; font-weight: 700; color: var(--muted); }
+    .osi-bar { display: flex; gap: 3px; }
     .osi-num {
       width: 22px; height: 22px; border-radius: 4px; display: flex; align-items: center; justify-content: center;
-      font-size: 0.76rem; font-weight: 700; background: var(--panel-alt); border: 1px solid var(--border); color: var(--muted);
+      font-size: 0.74rem; font-weight: 700; background: var(--panel-alt); border: 1px solid var(--border); color: var(--muted); cursor: pointer;
     }
     .osi-num.active { background: var(--accent); color: #fff; border-color: var(--accent); }
     .osi-num.fault { background: var(--red); color: #fff; border-color: var(--red); }
 
-    .hud { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .hud { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
     .pill {
-      padding: 6px 10px; border-radius: 6px; background: var(--panel-alt);
-      border: 1px solid var(--border); font-size: 0.8rem; font-weight: 700;
+      padding: 5px 9px; border-radius: 6px; background: var(--panel-alt);
+      border: 1px solid var(--border); font-size: 0.76rem; font-weight: 700;
     }
     .pill.ok { border-color: var(--green); color: var(--green); }
-    .pill.alert { border-color: var(--red); color: #fff; background: var(--red); animation: pulse 1.2s infinite; }
-    @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.78; } }
-
+    .pill.alert { border-color: var(--red); color: #fff; background: var(--red); }
     .btn {
       border: 1px solid var(--border); background: var(--panel-alt); color: var(--text);
-      padding: 6px 11px; border-radius: 6px; cursor: pointer; font-weight: 600; font-size: 0.8rem; text-decoration: none;
+      padding: 5px 9px; border-radius: 5px; cursor: pointer; font-weight: 600; font-size: 0.76rem; text-decoration: none;
     }
-    .btn:hover { opacity: 0.88; }
     .btn-solve {
       background: linear-gradient(135deg, #f59e0b, #dc2626); border: none; color: #fff;
-      font-size: 0.88rem; padding: 9px 15px; width: 100%; margin-top: 8px;
+      font-size: 0.86rem; padding: 9px 12px; width: 100%; margin-top: 6px;
     }
     .btn-solve:disabled { opacity: 0.4; cursor: not-allowed; }
 
     .workspace {
-      display: grid; grid-template-columns: 280px 1fr 320px; gap: 10px; padding: 10px;
-      height: calc(100vh - 64px);
+      display: grid;
+      grid-template-columns: minmax(230px, 270px) minmax(420px, 1fr) minmax(250px, 310px);
+      gap: 8px; padding: 8px; min-height: calc(100vh - 58px);
     }
-    @media (max-width: 1120px) { .workspace { grid-template-columns: 1fr; height: auto; } }
+    @media (max-width: 1080px) { .workspace { grid-template-columns: 1fr; height: auto; } }
 
     .panel {
-      background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
-      padding: 12px; display: flex; flex-direction: column; overflow: hidden;
+      background: var(--panel); border: 1px solid var(--border); border-radius: 9px;
+      padding: 10px; display: flex; flex-direction: column; min-height: 0;
     }
     .panel-title {
-      font-size: 0.82rem; font-weight: 800; letter-spacing: 0.5px; color: var(--accent);
-      margin: 0 0 8px; display: flex; justify-content: space-between; align-items: center;
+      font-size: 0.78rem; font-weight: 800; color: var(--accent);
+      margin: 0 0 6px; display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap;
     }
-
-    .tabs { display: flex; gap: 4px; margin-bottom: 8px; }
+    .tabs { display: flex; gap: 4px; margin-bottom: 6px; }
     .tab {
-      flex: 1; padding: 5px; font-size: 0.74rem; font-weight: 700; border-radius: 5px;
+      flex: 1; padding: 4px 6px; font-size: 0.72rem; font-weight: 700; border-radius: 5px;
       border: 1px solid var(--border); background: var(--panel-alt); color: var(--muted); cursor: pointer;
     }
     .tab.active { background: var(--accent); color: #fff; border-color: var(--accent); }
 
-    .alarm-list { overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 6px; }
+    .alarm-list { overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 5px; max-height: 76vh; }
     .alarm-card {
-      border: 1px solid var(--border); border-radius: 7px; padding: 8px; background: var(--panel-alt);
-      cursor: pointer; font-size: 0.8rem;
+      border: 1px dashed var(--border); border-radius: 6px; padding: 7px; background: var(--panel-alt);
+      cursor: pointer; font-size: 0.78rem;
     }
     .alarm-card.active { border-color: var(--red); background: rgba(220,38,38,0.1); }
-    .alarm-card.selected { border-color: var(--accent); }
-    .step-list { margin: 6px 0 0; padding-left: 16px; font-size: 0.74rem; color: var(--muted); }
+    .alarm-card.selected { border-color: var(--accent); background: rgba(29,78,216,0.08); }
+    .step-list { margin: 5px 0 0; padding-left: 16px; font-size: 0.72rem; color: var(--muted); }
 
-    .center-col { display: grid; grid-template-rows: 1.25fr 1fr; gap: 10px; overflow: hidden; }
-    .canvas-wrap { position: relative; flex: 1; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--panel-alt); }
-    .bottom-split { display: grid; grid-template-columns: 1.15fr 1fr; gap: 10px; overflow: hidden; }
-    @media (max-width: 900px) { .bottom-split { grid-template-columns: 1fr; } }
+    .center-col { display: grid; grid-template-rows: minmax(260px, 1.25fr) minmax(210px, 1fr); gap: 8px; min-height: 0; }
+    .canvas-wrap { position: relative; flex: 1; border: 1px solid var(--border); border-radius: 7px; overflow: hidden; background: var(--panel-alt); }
+    .bottom-split { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 8px; min-height: 0; }
 
-    .table-wrap { overflow: auto; flex: 1; }
-    table { width: 100%; border-collapse: collapse; font-family: monospace; font-size: 0.75rem; }
-    th, td { text-align: left; padding: 5px 6px; border-bottom: 1px solid var(--border); }
+    .table-wrap { overflow: auto; flex: 1; max-height: 220px; }
+    table { width: 100%; border-collapse: collapse; font-family: monospace; font-size: 0.72rem; }
+    th, td { text-align: left; padding: 4px 5px; border-bottom: 1px solid var(--border); }
     th { background: var(--panel-alt); color: var(--muted); position: sticky; top: 0; }
 
-    .cli-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
+    .cli-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 5px; }
     .chip {
       background: var(--panel-alt); border: 1px solid var(--border); color: var(--accent);
-      padding: 3px 7px; border-radius: 4px; font-family: monospace; font-size: 0.74rem; cursor: pointer;
+      padding: 2px 6px; border-radius: 4px; font-family: monospace; font-size: 0.72rem; cursor: pointer;
     }
-    .cli-row { display: flex; gap: 6px; margin-bottom: 6px; }
+    .cli-row { display: flex; gap: 5px; margin-bottom: 5px; }
     .cli-row input {
-      flex: 1; background: var(--panel-alt); border: 1px solid var(--border); color: var(--text);
-      border-radius: 6px; padding: 6px 8px; font-family: monospace; font-size: 0.78rem;
+      flex: 1; min-width: 80px; background: var(--panel-alt); border: 1px solid var(--border); color: var(--text);
+      border-radius: 5px; padding: 5px 7px; font-family: monospace; font-size: 0.76rem;
     }
     pre.terminal {
-      flex: 1; margin: 0; background: var(--term-bg); color: var(--term-fg);
-      border-radius: 6px; padding: 8px; font-size: 0.74rem; overflow-y: auto; white-space: pre-wrap;
+      flex: 1; min-height: 110px; max-height: 180px; margin: 0; background: var(--term-bg); color: var(--term-fg);
+      border-radius: 6px; padding: 7px; font-size: 0.72rem; overflow-y: auto; white-space: pre-wrap;
     }
 
-    .right-scroll { overflow-y: auto; flex: 1; font-size: 0.82rem; }
-    .spec-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 8px 0; }
-    .spec-box { background: var(--panel-alt); border: 1px solid var(--border); border-radius: 6px; padding: 6px; }
-    .spec-box .k { font-size: 0.68rem; color: var(--muted); text-transform: uppercase; }
-    .spec-box .v { font-size: 0.84rem; font-weight: 700; margin-top: 2px; }
-    .cite {
-      background: var(--panel-alt); border-left: 3px solid var(--accent);
-      padding: 6px 8px; border-radius: 5px; margin-bottom: 6px; font-size: 0.76rem;
-    }
+    .right-scroll { overflow-y: auto; flex: 1; font-size: 0.78rem; }
+    .spec-grid { display: grid; grid-template-columns: repeat(2, minmax(90px, 1fr)); gap: 5px; margin: 6px 0; }
+    .spec-box { background: var(--panel-alt); border: 1px dashed var(--border); border-radius: 6px; padding: 5px; }
+    .spec-box .k { font-size: 0.65rem; color: var(--muted); font-weight: 700; }
+    .spec-box .v { font-size: 0.8rem; font-weight: 700; margin-top: 2px; }
+    .cite { background: var(--panel-alt); border-left: 3px solid var(--accent); padding: 5px 7px; border-radius: 4px; margin-bottom: 5px; font-size: 0.74rem; }
   </style>
 </head>
 <body>
   <div class="topbar">
     <div class="brand">
       <h1>NOC BRAIN EXPLORER — SYSTEM 1 (AI RESOLVER)</h1>
-      <p>Multi-Laptop Live Wire Poller • Blast-Radius Correlator • Offline Hybrid RAG (M1–M8)</p>
+      <p>Real-Time Multi-Laptop Poller • Blast-Radius Correlator • Offline Hybrid RAG (M1–M8)</p>
     </div>
 
     <div class="osi-wrap">
-      <div class="osi-lbl">ACTIVE OSI LAYER</div>
+      <div class="osi-lbl">OSI LAYER</div>
       <div class="osi-bar" id="osiBar">
-        <div class="osi-num" data-l="1">1</div><div class="osi-num" data-l="2">2</div>
-        <div class="osi-num" data-l="3">3</div><div class="osi-num" data-l="4">4</div>
-        <div class="osi-num" data-l="5">5</div><div class="osi-num" data-l="6">6</div>
-        <div class="osi-num active" data-l="7">7</div>
+        <div class="osi-num" data-l="1" onclick="selectByOsi(1)">1</div>
+        <div class="osi-num" data-l="2" onclick="selectByOsi(2)">2</div>
+        <div class="osi-num" data-l="3" onclick="selectByOsi(3)">3</div>
+        <div class="osi-num" data-l="4" onclick="selectByOsi(4)">4</div>
+        <div class="osi-num" data-l="5" onclick="selectByOsi(5)">5</div>
+        <div class="osi-num" data-l="6" onclick="selectByOsi(6)">6</div>
+        <div class="osi-num active" data-l="7" onclick="selectByOsi(7)">7</div>
       </div>
     </div>
 
@@ -173,7 +169,7 @@
   </div>
 
   <div class="workspace">
-    <!-- LEFT SIDEBAR: 9 Telecom Alarms + Closed-Loop Workflow -->
+    <!-- LEFT SIDEBAR -->
     <div class="panel">
       <div class="panel-title"><span>TELECOM PROBES &amp; WORKFLOW</span></div>
       <div class="tabs">
@@ -185,104 +181,116 @@
       <div class="alarm-list" id="alarmList"></div>
     </div>
 
-    <!-- CENTER: Animated Isometric Network / Sequence Canvas + Bottom Flow & Terminal -->
+    <!-- CENTER -->
     <div class="center-col">
       <div class="panel">
         <div class="panel-title">
-          <div style="display:flex;gap:6px;">
+          <div style="display:flex;gap:5px;">
             <button id="btnNet" class="tab active" style="padding:4px 12px;" onclick="setCanvasMode('NETWORK')">NETWORK</button>
             <button id="btnSeq" class="tab" style="padding:4px 12px;" onclick="setCanvasMode('SEQUENCE')">SEQUENCE</button>
           </div>
-          <span style="font-size:0.75rem;color:var(--muted);" id="lastUpdated">Polling every 2s...</span>
+          <span style="font-size:0.74rem;color:var(--muted);" id="lastUpdated">Polling every 2s...</span>
         </div>
 
         <div class="canvas-wrap">
-          <!-- NETWORK ISOMETRIC SVG -->
           <svg id="netSvg" viewBox="0 0 860 250" width="100%" height="100%">
             <defs>
-              <pattern id="dotGrid" width="22" height="22" patternUnits="userSpaceOnUse">
-                <circle cx="4" cy="4" r="1.3" fill="#94a3b8" opacity="0.45"/>
+              <pattern id="dotGrid" width="20" height="20" patternUnits="userSpaceOnUse">
+                <circle cx="3" cy="3" r="1.2" fill="#94a3b8" opacity="0.45"/>
               </pattern>
             </defs>
             <rect width="860" height="250" fill="url(#dotGrid)"/>
 
-            <!-- Out-of-Band Control Arc -->
-            <path d="M 160 118 Q 300 22 430 118" fill="none" stroke="#0284c7" stroke-width="1.8" stroke-dasharray="4 4"/>
-            <text x="295" y="48" fill="#0284c7" font-size="11" font-family="monospace" font-weight="bold" text-anchor="middle">OOB Auto-Solve (:9100)</text>
+            <!-- Marching Dashed Links -->
+            <line id="link12" class="flow-march" x1="175" y1="150" x2="365" y2="122" stroke="#059669" stroke-width="2.5" stroke-dasharray="6 5"/>
+            <line id="link23" class="flow-march" x1="465" y1="122" x2="660" y2="150" stroke="#059669" stroke-width="2.5" stroke-dasharray="6 5"/>
+            <line id="linkDns" class="flow-march" x1="442" y1="102" x2="575" y2="56" stroke="#0284c7" stroke-width="2" stroke-dasharray="5 5"/>
+            <line id="linkSvc" class="flow-march" x1="460" y1="108" x2="725" y2="62" stroke="#059669" stroke-width="2" stroke-dasharray="5 5"/>
+            <path class="flow-march" d="M 140 112 Q 280 28 415 98" fill="none" stroke="#0284c7" stroke-width="1.6" stroke-dasharray="4 4"/>
+            <text x="275" y="46" fill="#0284c7" font-size="10" font-family="monospace" font-weight="bold" text-anchor="middle">OOB Auto-Solve (:9100)</text>
 
-            <!-- Hop 1 & Hop 2 Links -->
-            <line id="link12" x1="195" y1="130" x2="380" y2="130" stroke="#059669" stroke-width="3" stroke-dasharray="7 5"/>
-            <line id="link23" x1="480" y1="130" x2="665" y2="130" stroke="#059669" stroke-width="3" stroke-dasharray="7 5"/>
-            <circle id="pkt12" cx="240" cy="130" r="5.5" fill="#1d4ed8"/>
-            <circle id="pkt23" cx="550" cy="130" r="5.5" fill="#059669"/>
-            <line id="dropBarrier" x1="572" y1="112" x2="572" y2="148" stroke="#dc2626" stroke-width="4" visibility="hidden"/>
+            <circle id="pkt12" cx="240" cy="140" r="5" fill="#1d4ed8"/>
+            <circle id="pkt23" cx="550" cy="136" r="5" fill="#059669"/>
+            <line id="dropBarrier" x1="562" y1="120" x2="562" y2="152" stroke="#dc2626" stroke-width="4" visibility="hidden"/>
 
-            <text id="hop12Label" x="288" y="114" fill="var(--muted)" font-size="11" font-family="monospace" text-anchor="middle">Hop 1: -- ms</text>
-            <text id="hop23Label" x="572" y="114" fill="var(--muted)" font-size="11" font-family="monospace" text-anchor="middle">Hop 2: -- ms</text>
+            <!-- Dashed Container Boxes (- - - - -) with Original Name + Active Error -->
+            <rect x="44" y="102" width="150" height="106" rx="8" fill="none" stroke="#1d4ed8" stroke-width="1.5" stroke-dasharray="5 4"/>
+            <text x="119" y="188" fill="var(--text)" font-size="11" font-weight="bold" text-anchor="middle">Laptop 1: Brain NOC</text>
+            <text id="ip1Label" x="119" y="202" fill="var(--muted)" font-size="9.5" font-family="monospace" text-anchor="middle">192.168.1.10 • ACTIVE</text>
 
-            <!-- Isometric Laptop 1 (Brain) -->
-            <g transform="translate(135,130)">
-              <polygon points="-42,10 8,-12 48,6 -2,28" fill="var(--panel)" stroke="#1d4ed8" stroke-width="2"/>
-              <polygon points="-38,6 -38,-32 10,-52 10,-14" fill="var(--panel)" stroke="#1d4ed8" stroke-width="2"/>
-              <circle cx="34" cy="-34" r="5" fill="#059669"/>
-              <text x="2" y="48" fill="var(--text)" font-size="12" font-weight="bold" text-anchor="middle">Laptop 1: Brain NOC</text>
-              <text id="ip1Label" x="2" y="64" fill="var(--muted)" font-size="10.5" font-family="monospace" text-anchor="middle">192.168.1.10 (ROG)</text>
+            <rect id="box2" x="328" y="72" width="174" height="104" rx="8" fill="none" stroke="#059669" stroke-width="1.5" stroke-dasharray="5 4"/>
+            <text x="415" y="156" fill="var(--text)" font-size="11" font-weight="bold" text-anchor="middle">Laptop 2: CoreRouter-B</text>
+            <text id="ip2Label" x="415" y="170" fill="var(--muted)" font-size="9.5" font-family="monospace" text-anchor="middle">192.168.1.20 • HEALTHY</text>
+
+            <rect id="box3" x="642" y="102" width="158" height="106" rx="8" fill="none" stroke="#059669" stroke-width="1.5" stroke-dasharray="5 4"/>
+            <text x="721" y="188" fill="var(--text)" font-size="11" font-weight="bold" text-anchor="middle">Laptop 3: Edge Tower</text>
+            <text id="ip3Label" x="721" y="202" fill="var(--muted)" font-size="9.5" font-family="monospace" text-anchor="middle">192.168.1.30 • HEALTHY</text>
+
+            <!-- Isometric Node Icons -->
+            <g transform="translate(119,144)">
+              <polygon points="-32,6 6,-10 34,4 -4,20" fill="var(--panel)" stroke="#1d4ed8" stroke-width="1.8"/>
+              <polygon points="-28,4 -28,-24 8,-38 8,-10" fill="var(--panel)" stroke="#1d4ed8" stroke-width="1.8"/>
+            </g>
+            <g transform="translate(415,114)">
+              <polygon id="node2Top" points="-34,-4 0,-20 34,-4 0,12" fill="var(--panel)" stroke="#059669" stroke-width="2"/>
+              <polygon id="node2Body" points="-34,-4 0,12 34,-4 34,10 0,26 -34,10" fill="var(--panel)" stroke="#059669" stroke-width="2"/>
+            </g>
+            <g transform="translate(721,142)">
+              <polygon points="-22,-22 4,-32 26,-22 0,-12" fill="var(--panel)" stroke="#059669" stroke-width="1.8"/>
+              <polygon points="-22,-22 0,-12 0,18 -22,8" fill="var(--panel)" stroke="#059669" stroke-width="1.8"/>
+              <polygon points="0,-12 26,-22 26,8 0,18" fill="var(--panel)" stroke="#059669" stroke-width="1.8"/>
             </g>
 
-            <!-- Isometric Router 2 (Controller) -->
-            <g transform="translate(430,130)">
-              <polygon id="node2Top" points="-46,-6 0,-26 46,-6 0,14" fill="var(--panel)" stroke="#059669" stroke-width="2.2"/>
-              <polygon id="node2Body" points="-46,-6 0,14 46,-6 46,12 0,32 -46,12" fill="var(--panel)" stroke="#059669" stroke-width="2.2"/>
-              <line x1="12" y1="-18" x2="12" y2="-42" stroke="#1d4ed8" stroke-width="2"/>
-              <circle cx="12" cy="-45" r="3.5" fill="#1d4ed8"/>
-              <text x="0" y="52" fill="var(--text)" font-size="12" font-weight="bold" text-anchor="middle">Laptop 2: Controller</text>
-              <text id="ip2Label" x="0" y="68" fill="var(--muted)" font-size="10.5" font-family="monospace" text-anchor="middle">192.168.1.20 (Kubuntu)</text>
-            </g>
+            <!-- DNS & Telecom Sub-nodes -->
+            <rect id="boxDns" x="530" y="14" width="128" height="54" rx="6" fill="var(--panel)" stroke="#0284c7" stroke-dasharray="5 4"/>
+            <text x="594" y="36" fill="var(--text)" font-size="10" font-weight="bold" text-anchor="middle">DNS :53 / DHCP :67</text>
+            <text id="lblDns" x="594" y="54" fill="var(--muted)" font-size="9" font-family="monospace" text-anchor="middle">HEALTHY</text>
 
-            <!-- Isometric Tower 3 (Edge Target) -->
-            <g transform="translate(720,130)">
-              <polygon id="node3Top" points="-28,-34 4,-48 34,-34 2,-20" fill="var(--panel)" stroke="#059669" stroke-width="2"/>
-              <polygon points="-28,-34 2,-20 2,24 -28,10" fill="var(--panel)" stroke="#059669" stroke-width="2"/>
-              <polygon points="2,-20 34,-34 34,10 2,24" fill="var(--panel)" stroke="#059669" stroke-width="2"/>
-              <text x="2" y="48" fill="var(--text)" font-size="12" font-weight="bold" text-anchor="middle">Laptop 3: Edge Target</text>
-              <text id="ip3Label" x="2" y="64" fill="var(--muted)" font-size="10.5" font-family="monospace" text-anchor="middle">192.168.1.30 (Victus)</text>
-            </g>
+            <rect id="boxSvc" x="682" y="14" width="142" height="54" rx="6" fill="var(--panel)" stroke="#059669" stroke-dasharray="5 4"/>
+            <text x="753" y="36" fill="var(--text)" font-size="10" font-weight="bold" text-anchor="middle">Telecom :8080</text>
+            <text id="lblSvc" x="753" y="54" fill="var(--muted)" font-size="9" font-family="monospace" text-anchor="middle">telecom0 UP</text>
           </svg>
 
-          <!-- SEQUENCE DIAGRAM SVG -->
+          <!-- SEQUENCE SVG -->
           <svg id="seqSvg" viewBox="0 0 860 250" width="100%" height="100%" style="display:none;">
             <rect width="860" height="250" fill="var(--panel-alt)"/>
-            <rect x="100" y="14" width="150" height="26" rx="5" fill="var(--panel)" stroke="#1d4ed8" stroke-width="1.5"/>
-            <text x="175" y="31" fill="var(--text)" font-size="11" font-weight="bold" text-anchor="middle">Brain (.10)</text>
-            <line x1="175" y1="42" x2="175" y2="236" stroke="var(--border)" stroke-dasharray="4 4"/>
+            <rect x="95" y="14" width="145" height="26" rx="5" fill="var(--panel)" stroke="#1d4ed8" stroke-width="1.5"/>
+            <text x="167" y="31" fill="var(--text)" font-size="11" font-weight="bold" text-anchor="middle">Brain (.10)</text>
+            <line x1="167" y1="42" x2="167" y2="236" stroke="var(--border)" stroke-dasharray="5 4"/>
 
-            <rect x="355" y="14" width="150" height="26" rx="5" fill="var(--panel)" stroke="#059669" stroke-width="1.5"/>
-            <text x="430" y="31" fill="var(--text)" font-size="11" font-weight="bold" text-anchor="middle">Controller (.20)</text>
-            <line x1="430" y1="42" x2="430" y2="236" stroke="var(--border)" stroke-dasharray="4 4"/>
+            <rect x="357" y="14" width="145" height="26" rx="5" fill="var(--panel)" stroke="#059669" stroke-width="1.5"/>
+            <text x="429" y="31" fill="var(--text)" font-size="11" font-weight="bold" text-anchor="middle">Controller (.20)</text>
+            <line x1="429" y1="42" x2="429" y2="236" stroke="var(--border)" stroke-dasharray="5 4"/>
 
-            <rect x="610" y="14" width="150" height="26" rx="5" fill="var(--panel)" stroke="#059669" stroke-width="1.5"/>
-            <text x="685" y="31" fill="var(--text)" font-size="11" font-weight="bold" text-anchor="middle">Edge Tower (.30)</text>
-            <line x1="685" y1="42" x2="685" y2="236" stroke="var(--border)" stroke-dasharray="4 4"/>
+            <rect x="620" y="14" width="145" height="26" rx="5" fill="var(--panel)" stroke="#059669" stroke-width="1.5"/>
+            <text x="692" y="31" fill="var(--text)" font-size="11" font-weight="bold" text-anchor="middle">Edge Tower (.30)</text>
+            <line x1="692" y1="42" x2="692" y2="236" stroke="var(--border)" stroke-dasharray="5 4"/>
 
-            <line x1="175" y1="78" x2="430" y2="78" stroke="#0284c7" stroke-width="2"/>
-            <text x="302" y="70" fill="var(--text)" font-size="10.5" font-family="monospace" text-anchor="middle">GET /health (:9100) [OOB]</text>
+            <line class="flow-march" x1="167" y1="78" x2="429" y2="78" stroke="#0284c7" stroke-width="2" stroke-dasharray="6 4"/>
+            <text x="298" y="70" fill="var(--text)" font-size="10.5" font-family="monospace" text-anchor="middle">GET /health (:9100) [OOB]</text>
 
-            <line id="seqProbeLine" x1="175" y1="126" x2="685" y2="126" stroke="#059669" stroke-width="2"/>
-            <text id="seqProbeTxt" x="430" y="118" fill="var(--text)" font-size="10.5" font-family="monospace" text-anchor="middle">ICMP / DF-1472 / TCP 8080 / DNS 53 Probes</text>
+            <line id="seqProbeLine" class="flow-march" x1="167" y1="126" x2="692" y2="126" stroke="#059669" stroke-width="2" stroke-dasharray="6 4"/>
+            <text x="429" y="118" fill="var(--text)" font-size="10.5" font-family="monospace" text-anchor="middle">ICMP / DF-1472 / TCP 8080 / DNS 53 Probes</text>
 
-            <line id="seqReplyLine" x1="685" y1="172" x2="175" y2="172" stroke="#059669" stroke-width="2" stroke-dasharray="5 3"/>
-            <text id="seqReplyTxt" x="430" y="164" fill="var(--text)" font-size="10.5" font-family="monospace" text-anchor="middle">Healthy Ack / Edge Telemetry</text>
+            <line id="seqReplyLine" class="flow-march" x1="692" y1="172" x2="167" y2="172" stroke="#059669" stroke-width="2" stroke-dasharray="6 4"/>
+            <text id="seqReplyTxt" x="429" y="164" fill="var(--text)" font-size="10.5" font-family="monospace" text-anchor="middle">Healthy Ack / Edge Telemetry</text>
 
-            <line x1="175" y1="216" x2="430" y2="216" stroke="#7c3aed" stroke-width="2"/>
-            <text x="302" y="208" fill="var(--text)" font-size="10.5" font-family="monospace" text-anchor="middle">POST /heal/{code} (Auto-Solve + Verify)</text>
+            <line class="flow-march" x1="167" y1="216" x2="429" y2="216" stroke="#7c3aed" stroke-width="2" stroke-dasharray="6 4"/>
+            <text x="298" y="208" fill="var(--text)" font-size="10.5" font-family="monospace" text-anchor="middle">POST /heal/{code} (Auto-Solve + Verify)</text>
           </svg>
         </div>
       </div>
 
-      <!-- BOTTOM SPLIT: Live Packet Flow + NOC CLI & RAG Terminal -->
+      <!-- BOTTOM SPLIT -->
       <div class="bottom-split">
         <div class="panel">
-          <div class="panel-title"><span>LIVE PACKET FLOW &amp; TICKETS</span></div>
+          <div class="panel-title">
+            <span>PACKET FLOW  ● PROBE  ● FAULT</span>
+            <div style="display:flex;gap:4px;">
+              <button id="playBtn" class="btn" onclick="togglePlay()">⏸ PAUSE</button>
+              <button class="btn" onclick="clearPackets()">↺</button>
+            </div>
+          </div>
           <div class="table-wrap">
             <table>
               <thead><tr><th>NO.</th><th>TIME</th><th>SRC</th><th>DST</th><th>PROTO</th><th>INFO</th></tr></thead>
@@ -302,7 +310,7 @@
             <button class="chip" onclick="sendCli('reset all')">reset all</button>
           </div>
           <div class="cli-row">
-            <input id="cliInput" type="text" placeholder="CLI (fix CODE) or RAG symptom query..." onkeydown="if(event.key==='Enter')sendCli()" />
+            <input id="cliInput" type="text" placeholder="CLI (fix CODE) or RAG symptom..." onkeydown="if(event.key==='Enter')sendCli()" />
             <button class="btn" onclick="sendCli()">CLI</button>
             <button class="btn" onclick="queryRag()">RAG</button>
           </div>
@@ -311,7 +319,7 @@
       </div>
     </div>
 
-    <!-- RIGHT INSPECTOR: Overview + Live Specs + RAG Diagnosis + Auto-Solve -->
+    <!-- RIGHT INSPECTOR -->
     <div class="panel">
       <div class="panel-title"><span>AI RESOLVER OVERVIEW</span></div>
       <div class="right-scroll">
@@ -323,11 +331,9 @@
           <div class="spec-box"><div class="k">TCP 8080 / DNS</div><div class="v" id="mTcpDns">--</div></div>
           <div class="spec-box"><div class="k">Blast Radius</div><div class="v" id="mBlast">0%</div></div>
         </div>
-
         <button id="autoSolveBtn" class="btn btn-solve" disabled onclick="triggerAutoSolve()">⚡ Auto-Solve Error</button>
-
-        <div id="incidentPanel" style="margin-top:10px;">
-          <p style="color:var(--muted);">All multi-hop probes green. Inject any fault on System 2 (Kubuntu) to trigger root-cause correlation and Hybrid RAG fix guidance.</p>
+        <div id="incidentPanel" style="margin-top:8px;">
+          <p style="color:var(--muted);">All multi-hop probes green. Click any alarm on the left to inspect its RAG playbook, or inject a fault on System 2.</p>
         </div>
       </div>
     </div>
@@ -346,12 +352,14 @@
       {code:"CFG-MTU-MISMATCH-010", name:"MTU Mismatch (900)", osi:2, cat:"L1-L2"}
     ];
     let catFilter = 'ALL';
+    let selectedPreview = null;
     let audioEnabled = true;
     let lastBeepTime = 0;
     let faultStartMs = null;
     let currentAlarm = null;
     let animPhase = 0;
     let animHealthy = true;
+    let playing = true;
     let pktSeq = 0;
     const pktFeed = [];
 
@@ -362,15 +370,30 @@
       renderCatalog();
     }
 
+    function selectByOsi(n) {
+      const match = CATALOG.find(x => x.osi === n);
+      if (match) inspectAlarm(match.code);
+    }
+
+    async function inspectAlarm(code) {
+      selectedPreview = code;
+      renderCatalog();
+      if (currentAlarm) return;
+      const res = await fetch('/api/rag/query', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({query: code}) });
+      const rag = await res.json();
+      renderRagPanel(rag, true);
+    }
+
     function renderCatalog() {
       const box = document.getElementById('alarmList');
       const items = CATALOG.filter(x => catFilter === 'ALL' || x.cat === catFilter);
       box.innerHTML = items.map(x => {
         const isAct = currentAlarm === x.code;
-        return `<div class="alarm-card ${isAct ? 'active' : ''}">
+        const isSel = selectedPreview === x.code;
+        return `<div class="alarm-card ${isAct ? 'active' : (isSel ? 'selected' : '')}" onclick="inspectAlarm('${x.code}')">
           <div><strong>${isAct ? '🔴 ' : '🟢 '}${x.name}</strong></div>
-          <div style="font-size:0.72rem;color:var(--muted);">${x.code} • OSI L${x.osi}</div>
-          ${isAct ? `<ol class="step-list"><li>Wire probe detected anomaly</li><li>Correlated primary root on .20</li><li>RAG retrieved verified fix</li></ol>` : ''}
+          <div style="font-size:0.7rem;color:var(--muted);">${x.code} • OSI L${x.osi}</div>
+          ${(isAct || isSel) ? `<ol class="step-list"><li>Wire probe detects symptom</li><li>Correlates primary root on .20</li><li>RAG retrieves verified fix</li></ol>` : ''}
         </div>`;
       }).join('');
     }
@@ -393,6 +416,17 @@
       document.getElementById('audioBtn').textContent = audioEnabled ? '🔊 Alarm ON' : '🔇 Muted';
     }
 
+    function togglePlay() {
+      playing = !playing;
+      document.getElementById('playBtn').textContent = playing ? '⏸ PAUSE' : '▶ PLAY';
+      document.querySelectorAll('.flow-march').forEach(el => el.classList.toggle('flow-paused', !playing));
+    }
+
+    function clearPackets() {
+      pktFeed.length = 0; pktSeq = 0;
+      document.getElementById('pktRows').innerHTML = '<tr><td colspan="6" style="color:var(--muted);">Cleared.</td></tr>';
+    }
+
     function playDualToneAlarm() {
       if (!audioEnabled) return;
       const now = Date.now();
@@ -411,9 +445,13 @@
     }
 
     function animatePackets() {
-      animPhase = (animPhase + (animHealthy ? 0.015 : 0.005)) % 1;
-      document.getElementById('pkt12').setAttribute('cx', String(195 + animPhase * 185));
-      document.getElementById('pkt23').setAttribute('cx', String(480 + animPhase * 185));
+      if (playing) {
+        animPhase = (animPhase + (animHealthy ? 0.015 : 0.005)) % 1;
+        document.getElementById('pkt12').setAttribute('cx', String(175 + animPhase * 190));
+        document.getElementById('pkt12').setAttribute('cy', String(150 - animPhase * 28));
+        document.getElementById('pkt23').setAttribute('cx', String(465 + animPhase * 195));
+        document.getElementById('pkt23').setAttribute('cy', String(122 + animPhase * 28));
+      }
       if (faultStartMs !== null) {
         document.getElementById('mttrTimer').textContent = ((Date.now() - faultStartMs) / 1000).toFixed(1) + 's';
       }
@@ -422,6 +460,7 @@
     requestAnimationFrame(animatePackets);
 
     function pushPacket(src, dst, proto, info) {
+      if (!playing) return;
       pktSeq += 1;
       const t = new Date().toTimeString().slice(0, 8);
       pktFeed.unshift({ no: pktSeq, t, src, dst, proto, info });
@@ -429,6 +468,19 @@
       document.getElementById('pktRows').innerHTML = pktFeed.map(r =>
         `<tr><td>${r.no}</td><td>${r.t}</td><td>${r.src}</td><td>${r.dst}</td><td>${r.proto}</td><td>${r.info}</td></tr>`
       ).join('');
+    }
+
+    function renderRagPanel(rag, previewOnly) {
+      const steps = (rag.fix_steps || []).map(s => `<li>${s}</li>`).join('');
+      const cites = (rag.citations || []).map(c => `<div class="cite"><strong>${c.source_id}</strong> (${c.vendor})<br>${c.title}</div>`).join('');
+      document.getElementById('incidentPanel').innerHTML = `
+        <div><strong>${rag.alarm_code}</strong> — ${rag.title} ${previewOnly ? '<span style="color:var(--accent);">(Preview)</span>' : ''}</div>
+        <div style="font-size:0.72rem;color:var(--muted);margin:3px 0;">Source: ${rag.source_node} | RAG: ${rag.path_used} (${(rag.confidence * 100).toFixed(0)}%)</div>
+        <div style="margin:5px 0;"><strong>Root Cause:</strong> ${rag.root_cause}</div>
+        <ol style="padding-left:18px;margin:5px 0;">${steps}</ol>
+        <div style="margin:5px 0;"><strong>Manual CLI:</strong> <code>${(rag.cli_commands || []).join(' | ')}</code></div>
+        ${cites}
+      `;
     }
 
     async function fetchState() {
@@ -445,10 +497,6 @@
       const rag = data.rag_diagnosis;
       const sb = data.scoreboard || {};
       const ep = data.endpoints || {};
-
-      if (ep.brain_ip) document.getElementById('ip1Label').textContent = `${ep.brain_ip} (ROG)`;
-      if (ep.controller_ip) document.getElementById('ip2Label').textContent = `${ep.controller_ip} (Kubuntu)`;
-      if (ep.edge_ip) document.getElementById('ip3Label').textContent = `${ep.edge_ip} (Victus)`;
 
       document.getElementById('lastUpdated').textContent = `Updated: ${data.timestamp || '--'}`;
       document.getElementById('scoreVal').textContent = sb.total_score ?? 0;
@@ -471,32 +519,31 @@
       }
       renderCatalog();
 
-      // Highlight OSI Layer 1-7
-      const activeCat = CATALOG.find(c => c.code === currentAlarm);
+      document.getElementById('ip1Label').textContent = `${ep.brain_ip || '192.168.1.10'} • ACTIVE`;
+      document.getElementById('ip2Label').textContent = `${ep.controller_ip || '192.168.1.20'} • ${corr.healthy ? 'HEALTHY' : 'ERR: ' + corr.primary_alarm}`;
+      document.getElementById('ip3Label').textContent = `${ep.edge_ip || '192.168.1.30'} • ${corr.healthy ? 'HEALTHY' : 'CASCADE'}`;
+      document.getElementById('lblDns').textContent = probe.dns_ok ? 'HEALTHY' : 'ERR: DNS-TIMEOUT';
+      document.getElementById('lblSvc').textContent = probe.ctrl_telecom_ok ? 'telecom0 UP' : 'ERR: IF-ADMIN-DOWN';
+
+      const activeCat = CATALOG.find(c => c.code === (currentAlarm || selectedPreview));
       const osiTarget = activeCat ? activeCat.osi : 7;
       document.querySelectorAll('#osiBar .osi-num').forEach(el => {
         el.classList.remove('active', 'fault');
         if (Number(el.dataset.l) === osiTarget) el.classList.add(corr.healthy ? 'active' : 'fault');
       });
 
-      // SVG link states
       const l12 = probe.ctrl_icmp_ok ? '#059669' : '#dc2626';
       const l23 = corr.healthy ? '#059669' : (probe.edge_icmp_ok ? '#d97706' : '#dc2626');
       document.getElementById('link12').setAttribute('stroke', l12);
       document.getElementById('link23').setAttribute('stroke', l23);
+      document.getElementById('linkDns').setAttribute('stroke', probe.dns_ok ? '#0284c7' : '#dc2626');
+      document.getElementById('linkSvc').setAttribute('stroke', probe.ctrl_telecom_ok ? '#059669' : '#dc2626');
       document.getElementById('dropBarrier').setAttribute('visibility', probe.edge_icmp_ok ? 'hidden' : 'visible');
-      document.getElementById('node2Top').setAttribute('stroke', corr.healthy ? '#059669' : '#dc2626');
-      document.getElementById('node2Body').setAttribute('stroke', corr.healthy ? '#059669' : '#dc2626');
-      document.getElementById('hop12Label').textContent = `Hop 1: ${probe.ctrl_rtt_ms != null ? probe.ctrl_rtt_ms.toFixed(0) + ' ms' : '--'}`;
-      document.getElementById('hop23Label').textContent = `Hop 2: ${probe.edge_rtt_ms != null ? probe.edge_rtt_ms.toFixed(0) + ' ms' : 'TIMEOUT'}`;
+      document.getElementById('box2').setAttribute('stroke', corr.healthy ? '#059669' : '#dc2626');
+      document.getElementById('box3').setAttribute('stroke', l23);
 
-      document.getElementById('seqProbeLine').setAttribute('stroke', l23);
-      document.getElementById('seqReplyLine').setAttribute('stroke', l23);
-      document.getElementById('seqReplyTxt').textContent = corr.healthy ? '200 OK / Healthy Telemetry' : `Cascading Fault: ${corr.primary_alarm}`;
+      pushPacket(ep.brain_ip || '.10', ep.edge_ip || '.30', 'PROBE', `RTT=${probe.edge_rtt_ms ?? 'TO'}ms Loss=${probe.edge_loss_pct ?? 0}% DF=${probe.edge_df_1472_ok ? 'OK' : 'FAIL'}`);
 
-      pushPacket(ep.brain_ip || '.10', ep.edge_ip || '.30', 'PROBE', `RTT=${probe.edge_rtt_ms ?? 'TO'}ms Loss=${probe.edge_loss_pct ?? 0}% DF1472=${probe.edge_df_1472_ok ? 'OK' : 'FAIL'}`);
-
-      // Metrics
       document.getElementById('mCtrlRtt').textContent = probe.ctrl_rtt_ms != null ? `${probe.ctrl_rtt_ms.toFixed(1)} ms` : (probe.ctrl_icmp_ok ? 'OK' : 'DOWN');
       document.getElementById('mEdgeRtt').textContent = probe.edge_rtt_ms != null ? `${probe.edge_rtt_ms.toFixed(1)} ms` : 'TIMEOUT';
       document.getElementById('mEdgeLoss').textContent = `${(probe.edge_loss_pct ?? 0).toFixed(0)}%`;
@@ -505,24 +552,14 @@
       document.getElementById('mBlast').textContent = `${corr.blast_radius_pct ?? 0}%`;
 
       const solveBtn = document.getElementById('autoSolveBtn');
-      const panel = document.getElementById('incidentPanel');
       if (corr.healthy || !rag) {
         solveBtn.disabled = true;
-        panel.innerHTML = `<p style="color:var(--muted);">All multi-hop probes green. Inject any fault on System 2 (Kubuntu) to trigger root-cause correlation and Hybrid RAG fix guidance.</p>`;
+        if (!selectedPreview) {
+          document.getElementById('incidentPanel').innerHTML = `<p style="color:var(--muted);">All multi-hop probes green. Click any alarm on the left to inspect its RAG playbook, or inject a fault on System 2.</p>`;
+        }
       } else {
         solveBtn.disabled = Boolean(rag.abstained || !rag.auto_heal_available);
-        const steps = (rag.fix_steps || []).map(s => `<li>${s}</li>`).join('');
-        const cites = (rag.citations || []).map(c => `<div class="cite"><strong>${c.source_id}</strong> (${c.vendor})<br>${c.title}</div>`).join('');
-        panel.innerHTML = `
-          <div><strong>${rag.alarm_code}</strong> — ${rag.title}</div>
-          <div style="font-size:0.75rem;color:var(--muted);margin:4px 0;">
-            Source: ${rag.source_node} | RAG: ${rag.path_used} (${(rag.confidence * 100).toFixed(0)}%)
-          </div>
-          <div style="margin:6px 0;"><strong>Root Cause:</strong> ${rag.root_cause}</div>
-          <ol style="padding-left:18px;margin:6px 0;">${steps}</ol>
-          <div style="margin:6px 0;"><strong>Manual CLI:</strong> <code>${(rag.cli_commands || []).join(' | ')}</code></div>
-          ${cites}
-        `;
+        renderRagPanel(rag, false);
       }
     }
 

@@ -167,27 +167,27 @@ class BrainDesktopApp:
             for gy in range(18, 195, 24):
                 c.create_oval(gx - 1, gy - 1, gx + 1, gy + 1, fill="#cbd5e1", outline="")
 
-        l12 = "#059669" if self._ctrl_up else "#94a3b8"
-        l23 = "#059669" if (self._edge_up and self._healthy) else ("#dc2626" if not self._healthy else "#94a3b8")
-        c.create_line(x1 + 45, y, x2 - 45, y, fill=l12, width=3, dash=(6, 4))
-        c.create_line(x2 + 45, y, x3 - 45, y, fill=l23, width=3, dash=(6, 4))
+        l12 = "#059669" if self._ctrl_up else "#3b82f6"
+        l23 = "#059669" if (self._edge_up and self._healthy) else ("#dc2626" if not self._healthy else "#3b82f6")
+        self._dash_offset = getattr(self, "_dash_offset", 0) - 2
+        c.create_line(x1 + 58, y, x2 - 58, y, fill=l12, width=2.5, dash=(6, 5), dashoffset=self._dash_offset)
+        c.create_line(x2 + 58, y, x3 - 58, y, fill=l23, width=2.5, dash=(6, 5), dashoffset=self._dash_offset)
 
-        if self._mgr.is_running:
-            self._phase = (self._phase + 0.03) % 1.0
-            px1 = (x1 + 45) + self._phase * ((x2 - 45) - (x1 + 45))
-            c.create_oval(px1 - 5, y - 5, px1 + 5, y + 5, fill="#1d4ed8", outline="")
-            px2 = (x2 + 45) + self._phase * ((x3 - 45) - (x2 + 45))
-            c.create_oval(px2 - 5, y - 5, px2 + 5, y + 5, fill=l23, outline="")
+        self._phase = (self._phase + (0.025 if self._healthy else 0.012)) % 1.0
+        px1 = (x1 + 58) + self._phase * ((x2 - 58) - (x1 + 58))
+        c.create_oval(px1 - 4.5, y - 4.5, px1 + 4.5, y + 4.5, fill="#1d4ed8", outline="")
+        px2 = (x2 + 58) + self._phase * ((x3 - 58) - (x2 + 58))
+        c.create_oval(px2 - 4.5, y - 4.5, px2 + 4.5, y + 4.5, fill=l23, outline="")
 
         nodes = [
-            (x1, "Laptop 1: Brain NOC", "192.168.1.10", "#1d4ed8"),
-            (x2, "Laptop 2: Controller", "192.168.1.20", "#059669" if self._ctrl_up else "#64748b"),
-            (x3, "Laptop 3: Edge Target", "192.168.1.30", "#059669" if self._edge_up else "#64748b"),
+            (x1, "Laptop 1: Brain NOC", "192.168.1.10 • ACTIVE", "#1d4ed8"),
+            (x2, "Laptop 2: Controller", f"192.168.1.20 • {'HEALTHY' if self._healthy else 'ERR'}", "#059669" if (self._ctrl_up and self._healthy) else l23),
+            (x3, "Laptop 3: Edge Tower", f"192.168.1.30 • {'OK' if self._edge_up else 'WAIT'}", "#059669" if self._edge_up else "#64748b"),
         ]
         for nx, title, ip, col in nodes:
-            c.create_rectangle(nx - 62, y - 28, nx + 62, y + 28, fill="#ffffff", outline=col, width=2)
-            c.create_text(nx, y - 7, text=title, fill="#0f172a", font=("Segoe UI", 9, "bold"))
-            c.create_text(nx, y + 12, text=ip, fill="#475569", font=("Consolas", 8))
+            c.create_rectangle(nx - 68, y - 30, nx + 68, y + 30, fill="#ffffff", outline=col, width=1.8, dash=(5, 4))
+            c.create_text(nx, y - 8, text=title, fill="#0f172a", font=("Segoe UI", 8, "bold"))
+            c.create_text(nx, y + 11, text=ip, fill="#475569", font=("Consolas", 8))
 
         self.root.after(45, self._animate)
 
