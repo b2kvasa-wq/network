@@ -1,0 +1,17 @@
+ANTIGRAVITY HANDOFF MEMORY & SETUP INSTRUCTIONS — LAPTOP 2 (KUBUNTU)
+======================================================================
+You are running on **Laptop 2 (Kubuntu Plasma KDE)** for the 3-Laptop
+Real-Time Telecom NOC Network Defender project.
+
+1. PROJECT MEMORY
+   - Static IP: `192.168.1.20` (configured in `../config/network.env`)
+   - Ports: `:9100` (out-of-band FastAPI control agent), `:8080` (telecom worker)
+   - Injects all 9 ITU-T X.733 real Linux kernel faults (`tc netem`, `iptables`,
+     `ip link`, `sysctl ip_forward`) while keeping port `9100` open for Brain's Auto-Solve.
+
+2. HOW TO RUN ON KUBUNTU
+   - Desktop App: `bash laptop2_controller_app/start_controller_app.sh`
+     (or double-click `Start_Controller_App.desktop`).
+   - Click `▶  START ERROR CONTROLLER` -> enter KDE password once -> click any
+     of the 9 fault buttons -> click `⏹  STOP & RESTORE WIFI (DHCP)` when done.
+   - Tests: `.venv/bin/pytest -v` in the repo root.

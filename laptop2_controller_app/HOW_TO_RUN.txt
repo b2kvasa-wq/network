@@ -1,0 +1,8 @@
+HOW TO RUN — LAPTOP 2 (KUBUNTU KDE — SYSTEM 2: ERROR CONTROLLER)
+=================================================================
+Start THIS LAPTOP FIRST -> Laptop 3 (HP Victus .30) SECOND -> Laptop 1 (ASUS ROG .10) THIRD.
+
+1. Double-click `Start_Controller_App.desktop` (or run `bash laptop2_controller_app/start_controller_app.sh`).
+2. Click `▶  START ERROR CONTROLLER` (enter your sudo password once in the KDE prompt).
+3. Click any of the 9 fault buttons to inject real errors live onto the wire.
+4. Click `⏹  STOP & RESTORE WIFI (DHCP)` when finished to clear all rules and restore DHCP.

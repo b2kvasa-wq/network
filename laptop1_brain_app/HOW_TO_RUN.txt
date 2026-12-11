@@ -1,0 +1,17 @@
+HOW TO RUN — LAPTOP 1 (ASUS ROG WINDOWS — SYSTEM 1: BRAIN NOC & RAG)
+========================================================================
+Start Laptop 2 (Kubuntu .20) FIRST -> Laptop 3 (HP Victus .30) SECOND -> THIS LAPTOP THIRD.
+
+1. Double-click `Start_Brain_App.bat` in this folder.
+   (Click YES on the Windows Administrator UAC prompt.)
+2. In the Desktop App window, click `▶  START BRAIN NOC`.
+   - Sets static IP `192.168.1.10`, Firewall rules, and static route via `192.168.1.20`.
+   - Installs `.venv` automatically on first run.
+   - Starts Brain NOC & RAG Server on port `8000` and opens http://127.0.0.1:8000.
+3. During Demo:
+   - Use **Mode A (Guided Manual CLI)** (`show mtu`, `fix <CODE>`) or **Mode B (`⚡ Auto-Solve Error`)**.
+   - Download `Post-Mortem (.md)` and `ITSM (.json)` anytime from the top bar.
+4. After Demo:
+   - Click `⏹  STOP & RESTORE WIFI` inside the Desktop App to revert to normal DHCP Wi-Fi.
+
+(For full details or manual commands, see `lap1.txt` in this folder.)

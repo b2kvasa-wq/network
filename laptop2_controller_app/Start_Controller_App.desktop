@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=System 2 - Error Controller App
+Comment=Start the Kubuntu NOC Error Controller Desktop App
+Exec=/usr/bin/bash "/home/vasanths/ERROR CONTROLLER PC 2/laptop2_controller_app/start_controller_app.sh"
+Icon=network-wired
+Terminal=false
+Categories=Network;Utility;

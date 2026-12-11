@@ -1,0 +1,744 @@
+================================================================================
+FILE: lap3.txt — COMPLETE SETUP & DESKTOP APP FOR LAPTOP 3 (HP VICTUS WINDOWS)
+================================================================================
+Laptop       : HP Victus (Windows 10/11)
+Project Role : System 3 — Edge Target (Cell Tower #402 / EdgeRouter-D)
+Static IP    : 192.168.1.30
+Folder Path  : C:\edge-target-pc3
+Desktop App  : Start_Edge_App.bat  (launches OOP edge_desktop_app.py with START)
+Ports Used   : TCP 9100 (Telemetry Agent), TCP 8080 (Telecom Service), UDP 53 (DNS)
+
+NOTE: Set up Laptop 2 (Kubuntu) FIRST, Laptop 3 (this file) SECOND, Laptop 1 THIRD.
+
+================================================================================
+PART A: STEP-BY-STEP INSTRUCTIONS (WHERE TO RUN & WHAT OUTPUT YOU WILL SEE)
+================================================================================
+
+STEP 1: Connect HP Victus to the Hotspot & Check Subnet
+------------------------------------------------------
+WHERE TO RUN : Normal PowerShell on HP Victus
+COMMAND      :
+    ipconfig
+    python --version
+
+STEP 2: Create `C:\edge-target-pc3` (Copy Folder / Zip OR One-Paste Script)
+---------------------------------------------------------------------------
+OPTION A: Copy `laptop3_edge_app/edge-target-pc3.zip` and extract to `C:\edge-target-pc3`.
+OPTION B: Paste the ENTIRE PowerShell script in PART B below into PowerShell.
+
+STEP 3: Launch the Edge Target Desktop App & Click START
+--------------------------------------------------------
+WHERE TO RUN : Double-click `C:\edge-target-pc3\Start_Edge_App.bat` (accept UAC).
+WHAT TO CLICK: Click `▶  START EDGE TARGET`.
+EXPECTED OUTPUT INSIDE DESKTOP APP:
+  - Banner turns GREEN: `EDGE STATUS: UP | Alarm: NONE`
+  - Metrics bar: `Upstream RTT: 4 ms | Loss: 0% | Alarm: NONE | TCP 8080: UP | DNS 53: UP`
+  - When Laptop 2 injects faults:
+      * PKT-DROP-002  -> `EDGE STATUS: DEGRADED | Alarm: EDGE-PKT-LOSS`
+      * LAT-HIGH-003  -> `EDGE STATUS: SLOW | Alarm: EDGE-HIGH-LATENCY`
+      * LINK-DOWN-001 -> `EDGE STATUS: DOWN | Alarm: EDGE-UPSTREAM-TIMEOUT`
+
+STEP 4: Verify Multi-Hop Routing (PowerShell)
+---------------------------------------------
+    tracert -d 192.168.1.10
+  Expected Hop 1: 192.168.1.20 (Kubuntu) -> Hop 2: 192.168.1.10 (ASUS ROG)
+
+STEP 5: After Demo — Click `⏹  STOP & RESTORE WIFI (DHCP)` in the Desktop App.
+
+================================================================================
+PART B: ALL-IN-ONE POWERSHELL CREATOR SCRIPT FOR LAPTOP 3 (C:\edge-target-pc3)
+================================================================================
+```powershell
+mkdir C:\edge-target-pc3\tests -Force | Out-Null
+cd C:\edge-target-pc3
+
+@'
+BRAIN_IP=192.168.1.10
+CONTROLLER_IP=192.168.1.20
+EDGE_IP=192.168.1.30
+CONTROL_PORT=9100
+TELECOM_PORT=8080
+DNS_PORT=53
+'@ | Set-Content -Encoding UTF8 config.env
+
+@'
+fastapi>=0.115.0
+uvicorn>=0.30.0
+psutil>=6.0.0
+requests>=2.32.0
+pytest>=8.0.0
+httpx>=0.27.0
+'@ | Set-Content -Encoding UTF8 requirements.txt
+
+@'
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+'@ | Set-Content -Encoding UTF8 pyproject.toml
+
+@'
+"""System 3: OOP Edge Target (Cell Tower #402 / Subscriber Node) on Windows."""
+
+from __future__ import annotations
+
+import os
+import platform
+import re
+import socket
+import socketserver
+import subprocess
+import threading
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+import psutil
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+
+@dataclass(frozen=True)
+class EdgeConfig:
+    """Typed runtime configuration for System 3 (Edge Target)."""
+
+    brain_ip: str
+    controller_ip: str
+    edge_ip: str
+    control_port: int
+    telecom_port: int
+    dns_port: int
+
+    @classmethod
+    def load(cls, env_path: Path | None = None) -> "EdgeConfig":
+        target = env_path or (Path(__file__).resolve().parent / "config.env")
+        values: dict[str, str] = {}
+        if target.exists():
+            for raw in target.read_text(encoding="utf-8").splitlines():
+                line = raw.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                k, v = line.split("=", 1)
+                values[k.strip()] = v.strip()
+
+        def get(key: str, default: str) -> str:
+            return os.environ.get(key) or values.get(key) or default
+
+        return cls(
+            brain_ip=get("BRAIN_IP", "192.168.1.10"),
+            controller_ip=get("CONTROLLER_IP", "192.168.1.20"),
+            edge_ip=get("EDGE_IP", "192.168.1.30"),
+            control_port=int(get("CONTROL_PORT", "9100")),
+            telecom_port=int(get("TELECOM_PORT", "8080")),
+            dns_port=int(get("DNS_PORT", "53")),
+        )
+
+
+def parse_ping_output(stdout: str, returncode: int) -> tuple[float | None, float]:
+    """Parse Windows or Linux ping output into (avg_rtt_ms, loss_pct)."""
+    loss_win = re.search(r"\((\d+(?:\.\d+)?)%\s+loss\)", stdout, re.IGNORECASE)
+    loss_lin = re.search(r"(\d+(?:\.\d+)?)%\s+packet\s+loss", stdout, re.IGNORECASE)
+    if loss_win:
+        loss_pct = float(loss_win.group(1))
+    elif loss_lin:
+        loss_pct = float(loss_lin.group(1))
+    else:
+        loss_pct = 0.0 if returncode == 0 else 100.0
+
+    rtt_win = re.search(r"Average\s*=\s*(\d+(?:\.\d+)?)\s*ms", stdout, re.IGNORECASE)
+    rtt_lin = re.search(r"rtt\s+min/avg/max/mdev\s*=\s*[\d.]+/([\d.]+)/", stdout, re.IGNORECASE)
+    if rtt_win:
+        rtt_ms = float(rtt_win.group(1))
+    elif rtt_lin:
+        rtt_ms = float(rtt_lin.group(1))
+    else:
+        rtt_ms = None
+    return rtt_ms, loss_pct
+
+
+def classify_edge_state(rtt_ms: float | None, loss_pct: float) -> tuple[str, str]:
+    """Classify downstream edge link health and alarm code."""
+    if loss_pct >= 100.0:
+        return "DOWN", "EDGE-UPSTREAM-TIMEOUT"
+    if loss_pct >= 15.0:
+        return "DEGRADED", "EDGE-PKT-LOSS"
+    if rtt_ms is not None and rtt_ms >= 250.0:
+        return "SLOW", "EDGE-HIGH-LATENCY"
+    return "UP", "NONE"
+
+
+class _ReusableTCPServer(socketserver.ThreadingTCPServer):
+    allow_reuse_address = True
+    daemon_threads = True
+
+
+class _ReusableUDPServer(socketserver.ThreadingUDPServer):
+    allow_reuse_address = True
+    daemon_threads = True
+
+
+class _EdgeTelecomHandler(socketserver.BaseRequestHandler):
+    def handle(self) -> None:
+        try:
+            self.request.sendall(b"EDGE-TOWER-402-OK\n")
+        except OSError:
+            pass
+
+
+def _make_dns_handler(edge_ip: str):
+    class _MiniDNSHandler(socketserver.BaseRequestHandler):
+        def handle(self) -> None:
+            data, sock = self.request
+            if len(data) < 12:
+                return
+            header = data[:2] + b"\x81\x80" + data[4:6] + b"\x00\x01\x00\x00\x00\x00"
+            idx = 12
+            while idx < len(data) and data[idx] != 0:
+                idx += data[idx] + 1
+            question = data[12 : min(idx + 5, len(data))]
+            answer = b"\xc0\x0c\x00\x01\x00\x01\x00\x00\x00\x3c\x00\x04" + socket.inet_aton(edge_ip)
+            try:
+                sock.sendto(header + question + answer, self.client_address)
+            except OSError:
+                pass
+
+    return _MiniDNSHandler
+
+
+class EdgeServiceManager:
+    """Manages lifecycle of Edge TCP (8080) and UDP DNS (53) listeners."""
+
+    def __init__(self, edge_ip: str, telecom_port: int, dns_port: int) -> None:
+        self._edge_ip = edge_ip
+        self._telecom_port = telecom_port
+        self._dns_port = dns_port
+        self._tcp_server: _ReusableTCPServer | None = None
+        self._dns_server: _ReusableUDPServer | None = None
+        self.telecom_port_up = False
+        self.dns_port_up = False
+
+    def start(self) -> None:
+        self._tcp_server = _ReusableTCPServer(("0.0.0.0", self._telecom_port), _EdgeTelecomHandler)
+        threading.Thread(target=self._tcp_server.serve_forever, daemon=True).start()
+        self.telecom_port_up = True
+
+        if self._dns_port > 0:
+            try:
+                self._dns_server = _ReusableUDPServer(("0.0.0.0", self._dns_port), _make_dns_handler(self._edge_ip))
+                threading.Thread(target=self._dns_server.serve_forever, daemon=True).start()
+                self.dns_port_up = True
+            except OSError:
+                self._dns_server = None
+                self.dns_port_up = False
+
+    def stop(self) -> None:
+        if self._tcp_server is not None:
+            self._tcp_server.shutdown()
+            self._tcp_server.server_close()
+            self._tcp_server = None
+            self.telecom_port_up = False
+        if self._dns_server is not None:
+            self._dns_server.shutdown()
+            self._dns_server.server_close()
+            self._dns_server = None
+            self.dns_port_up = False
+
+
+class EdgeProbeMonitor:
+    """Continuously probes upstream Brain IP to capture live cascading degradation."""
+
+    def __init__(self, brain_ip: str, interval_sec: float = 2.0) -> None:
+        self._brain_ip = brain_ip
+        self._interval = interval_sec
+        self._lock = threading.Lock()
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+        self._state: dict[str, Any] = {
+            "upstream_rtt_ms": None,
+            "upstream_loss_pct": 0.0,
+            "upstream_status": "INITIALIZING",
+            "edge_alarm": "NONE",
+            "last_probe_utc": None,
+        }
+
+    def start(self) -> None:
+        if self._thread is not None and self._thread.is_alive():
+            return
+        self._stop.clear()
+        self._thread = threading.Thread(target=self._loop, name="edge-probe", daemon=True)
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+        if self._thread is not None and self._thread.is_alive():
+            self._thread.join(timeout=2.5)
+
+    def snapshot(self) -> dict[str, Any]:
+        with self._lock:
+            return dict(self._state)
+
+    def _ping_once(self) -> tuple[float | None, float]:
+        is_win = platform.system().lower().startswith("win")
+        cmd = ["ping", "-n", "3", "-w", "900", self._brain_ip] if is_win else ["ping", "-c", "3", "-W", "1", self._brain_ip]
+        try:
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=6, check=False)
+            return parse_ping_output(proc.stdout or "", proc.returncode)
+        except (OSError, subprocess.SubprocessError):
+            return None, 100.0
+
+    def _loop(self) -> None:
+        while not self._stop.is_set():
+            rtt_ms, loss_pct = self._ping_once()
+            status, alarm = classify_edge_state(rtt_ms, loss_pct)
+            with self._lock:
+                self._state.update(
+                    {
+                        "upstream_rtt_ms": rtt_ms,
+                        "upstream_loss_pct": loss_pct,
+                        "upstream_status": status,
+                        "edge_alarm": alarm,
+                        "last_probe_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                    }
+                )
+            self._stop.wait(self._interval)
+
+
+class EdgeAgentServer:
+    """Assembles System 3 services, background probe, and FastAPI endpoints."""
+
+    def __init__(
+        self,
+        config: EdgeConfig | None = None,
+        telecom_port: int | None = None,
+        dns_port: int | None = None,
+        enable_background_probe: bool = True,
+    ) -> None:
+        self.cfg = config or EdgeConfig.load()
+        t_port = self.cfg.telecom_port if telecom_port is None else telecom_port
+        d_port = self.cfg.dns_port if dns_port is None else dns_port
+        self.services = EdgeServiceManager(self.cfg.edge_ip, t_port, d_port)
+        self.monitor = EdgeProbeMonitor(self.cfg.brain_ip)
+        self._enable_probe = enable_background_probe
+        self._t_port = t_port
+
+    def build_app(self) -> FastAPI:
+        @asynccontextmanager
+        async def lifespan(_: FastAPI):
+            self.services.start()
+            if self._enable_probe:
+                self.monitor.start()
+            try:
+                yield
+            finally:
+                self.monitor.stop()
+                self.services.stop()
+
+        application = FastAPI(title="Edge Target PC 3 Agent", version="1.1.0", lifespan=lifespan)
+        application.add_middleware(
+            CORSMiddleware,
+            allow_origins=["*"],
+            allow_methods=["*"],
+            allow_headers=["*"],
+        )
+
+        @application.get("/health")
+        @application.get("/metrics")
+        def get_health() -> dict[str, Any]:
+            return {
+                "status": "ok",
+                "node_name": "edge-target-pc3",
+                "node_role": "EdgeRouter-D / Tower-402",
+                "edge_ip": self.cfg.edge_ip,
+                "controller_ip": self.cfg.controller_ip,
+                "brain_ip": self.cfg.brain_ip,
+                "telecom_port": self._t_port,
+                "telecom_port_up": self.services.telecom_port_up,
+                "dns_port_up": self.services.dns_port_up,
+                "cpu_percent": psutil.cpu_percent(interval=None),
+                "memory_percent": psutil.virtual_memory().percent,
+                **self.monitor.snapshot(),
+            }
+
+        return application
+
+
+def create_app(
+    telecom_port: int | None = None,
+    dns_port: int | None = None,
+    enable_background_probe: bool = True,
+) -> FastAPI:
+    return EdgeAgentServer(
+        telecom_port=telecom_port,
+        dns_port=dns_port,
+        enable_background_probe=enable_background_probe,
+    ).build_app()
+
+
+app = create_app()
+'@ | Set-Content -Encoding UTF8 edge_agent.py
+
+@'
+"""Live terminal screen for System 3 (Edge Target) showing cascading faults."""
+
+from __future__ import annotations
+
+import time
+import requests
+
+URL = "http://127.0.0.1:9100/health"
+
+
+def main() -> None:
+    print("=" * 76)
+    print("  SYSTEM 3: EDGE TARGET (Tower #402) — LIVE CASCADING LINK MONITOR")
+    print("=" * 76)
+    while True:
+        try:
+            data = requests.get(URL, timeout=3).json()
+            rtt = data.get("upstream_rtt_ms")
+            rtt_txt = f"{rtt:.0f} ms" if isinstance(rtt, (int, float)) else "TIMEOUT"
+            print(
+                f"[{data.get('last_probe_utc') or '--'}] "
+                f"Path->{data.get('brain_ip')} via {data.get('controller_ip')} | "
+                f"Status: {str(data.get('upstream_status')):<8} | "
+                f"RTT: {rtt_txt:<8} | "
+                f"Loss: {float(data.get('upstream_loss_pct', 0)):>5.1f}% | "
+                f"Alarm: {data.get('edge_alarm')}"
+            )
+        except Exception as exc:
+            print(f"Waiting for edge_agent on :9100 ({exc})")
+        time.sleep(2)
+
+
+if __name__ == "__main__":
+    main()
+'@ | Set-Content -Encoding UTF8 edge_monitor.py
+
+@'
+"""OOP Desktop GUI App for System 3 (Edge Target — HP Victus Windows)."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+import threading
+import tkinter as tk
+import urllib.request
+from pathlib import Path
+from tkinter import scrolledtext
+
+PROJECT_ROOT = Path(__file__).resolve().parent
+BASE_URL = "http://127.0.0.1:9100"
+
+
+class EdgeProcessManager:
+    """Handles PowerShell setup, uvicorn worker lifecycle, and network reset."""
+
+    def __init__(self, root_dir: Path) -> None:
+        self._root = root_dir
+        self._proc: subprocess.Popen[str] | None = None
+
+    @property
+    def is_running(self) -> bool:
+        return self._proc is not None and self._proc.poll() is None
+
+    def python_exe(self) -> str:
+        venv_py = self._root / ".venv" / "Scripts" / "python.exe"
+        return str(venv_py) if venv_py.exists() else sys.executable
+
+    def run_ps_script(self, script_name: str, log_cb) -> None:
+        script = self._root / script_name
+        if script.exists() and sys.platform.startswith("win"):
+            proc = subprocess.run(
+                ["powershell", "-ExecutionPolicy", "Bypass", "-File", str(script)],
+                cwd=str(self._root),
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            for line in (proc.stdout or "").splitlines():
+                if line.strip():
+                    log_cb(line.strip())
+            if proc.returncode != 0 and proc.stderr:
+                log_cb(f"[WARN] {script_name}: {proc.stderr.strip()}")
+
+    def start_agent(self, log_cb) -> None:
+        if self.is_running:
+            log_cb("[INFO] Edge agent already running.")
+            return
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        self._proc = subprocess.Popen(
+            [self.python_exe(), "-m", "uvicorn", "edge_agent:app", "--host", "0.0.0.0", "--port", "9100"],
+            cwd=str(self._root),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            creationflags=flags,
+        )
+        assert self._proc.stdout is not None
+        for line in self._proc.stdout:
+            if line.strip():
+                log_cb(line.strip())
+
+    def stop_agent(self) -> None:
+        if self._proc and self._proc.poll() is None:
+            self._proc.terminate()
+            try:
+                self._proc.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                self._proc.kill()
+        self._proc = None
+
+
+class EdgeDesktopApp:
+    """Tkinter NOC Edge Desktop App with one-click START and live cascading monitor."""
+
+    def __init__(self, root: tk.Tk) -> None:
+        self.root = root
+        self.root.title("System 3 — Edge Target (Tower #402) Desktop App")
+        self.root.geometry("760x540")
+        self.root.configure(bg="#0b1120")
+        self._mgr = EdgeProcessManager(PROJECT_ROOT)
+
+        self._build_ui()
+        self.root.protocol("WM_DELETE_WINDOW", self._on_close)
+        self._poll_loop()
+
+    def _build_ui(self) -> None:
+        tk.Label(
+            self.root,
+            text="SYSTEM 3: EDGE TARGET — CELL TOWER #402 (192.168.1.30)",
+            font=("Segoe UI", 13, "bold"),
+            fg="#38bdf8",
+            bg="#0b1120",
+        ).pack(pady=(14, 6))
+
+        self.status_banner = tk.Label(
+            self.root,
+            text="STATUS: STOPPED (Click START EDGE TARGET to configure & run)",
+            font=("Segoe UI", 11, "bold"),
+            fg="#e2e8f0",
+            bg="#1e293b",
+            pady=10,
+            width=72,
+        )
+        self.status_banner.pack(padx=16, pady=6, fill=tk.X)
+
+        btn_frame = tk.Frame(self.root, bg="#0b1120")
+        btn_frame.pack(pady=8)
+
+        self.start_btn = tk.Button(
+            btn_frame,
+            text="▶  START EDGE TARGET",
+            font=("Segoe UI", 11, "bold"),
+            bg="#059669",
+            fg="white",
+            activebackground="#047857",
+            padx=20,
+            pady=10,
+            bd=0,
+            cursor="hand2",
+            command=self._on_start,
+        )
+        self.start_btn.pack(side=tk.LEFT, padx=8)
+
+        self.stop_btn = tk.Button(
+            btn_frame,
+            text="⏹  STOP & RESTORE WIFI (DHCP)",
+            font=("Segoe UI", 11, "bold"),
+            bg="#dc2626",
+            fg="white",
+            activebackground="#b91c1c",
+            padx=20,
+            pady=10,
+            bd=0,
+            cursor="hand2",
+            command=self._on_stop,
+        )
+        self.stop_btn.pack(side=tk.LEFT, padx=8)
+
+        self.metrics_lbl = tk.Label(
+            self.root,
+            text="Upstream RTT: -- | Loss: -- | Edge Alarm: NONE | Port 8080: -- | DNS 53: --",
+            font=("Consolas", 10, "bold"),
+            fg="#cbd5e1",
+            bg="#111a2e",
+            pady=10,
+            padx=10,
+        )
+        self.metrics_lbl.pack(padx=16, pady=8, fill=tk.X)
+
+        tk.Label(
+            self.root,
+            text="Live Cascading Telemetry & Setup Log:",
+            font=("Segoe UI", 9, "bold"),
+            fg="#94a3b8",
+            bg="#0b1120",
+            anchor="w",
+        ).pack(padx=16, fill=tk.X)
+
+        self.log_box = scrolledtext.ScrolledText(
+            self.root, bg="#070b14", fg="#a7f3d0", font=("Consolas", 9), height=16, bd=1
+        )
+        self.log_box.pack(padx=16, pady=(4, 14), fill=tk.BOTH, expand=True)
+
+    def _log(self, msg: str) -> None:
+        self.root.after(0, lambda: (self.log_box.insert(tk.END, msg + "\n"), self.log_box.see(tk.END)))
+
+    def _set_banner(self, text: str, bg: str, fg: str = "white") -> None:
+        self.root.after(0, lambda: self.status_banner.config(text=text, bg=bg, fg=fg))
+
+    def _on_start(self) -> None:
+        self.start_btn.config(state=tk.DISABLED)
+        self._log("[START] Configuring static IP 192.168.1.30, firewall, route, and packages...")
+
+        def worker() -> None:
+            try:
+                self._mgr.run_ps_script("setup_windows.ps1", self._log)
+                self._log("[LAUNCH] Starting Edge Target Agent on :9100 and Telecom :8080...")
+                self._mgr.start_agent(self._log)
+            except Exception as exc:
+                self._log(f"[ERROR] {exc}")
+            finally:
+                self.root.after(0, lambda: self.start_btn.config(state=tk.NORMAL))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _on_stop(self) -> None:
+        self._log("[STOP] Stopping Edge Agent and restoring DHCP Wi-Fi...")
+        self._mgr.stop_agent()
+
+        def cleanup() -> None:
+            self._mgr.run_ps_script("reset_network.ps1", self._log)
+            self._set_banner("STATUS: STOPPED & WIFI RESTORED", "#1e293b", "#e2e8f0")
+
+        threading.Thread(target=cleanup, daemon=True).start()
+
+    def _poll_loop(self) -> None:
+        def fetch() -> None:
+            try:
+                with urllib.request.urlopen(f"{BASE_URL}/health", timeout=1.2) as resp:
+                    data = json.loads(resp.read().decode("utf-8"))
+                status = data.get("upstream_status", "UP")
+                rtt = data.get("upstream_rtt_ms")
+                rtt_txt = f"{rtt:.0f} ms" if isinstance(rtt, (int, float)) else "TIMEOUT"
+                loss = data.get("upstream_loss_pct", 0.0)
+                alarm = data.get("edge_alarm", "NONE")
+                t_up = "UP" if data.get("telecom_port_up") else "DOWN"
+                d_up = "UP" if data.get("dns_port_up") else "OFF"
+
+                color = "#065f46" if status == "UP" else ("#b45309" if status in ("SLOW", "DEGRADED") else "#991b1b")
+                self._set_banner(f"EDGE STATUS: {status} | Alarm: {alarm}", color)
+                self.root.after(
+                    0,
+                    lambda: self.metrics_lbl.config(
+                        text=f"Upstream RTT: {rtt_txt} | Loss: {loss:.0f}% | Alarm: {alarm} | TCP 8080: {t_up} | DNS 53: {d_up}"
+                    ),
+                )
+            except Exception:
+                if not self._mgr.is_running:
+                    self._set_banner("STATUS: STOPPED (Click START EDGE TARGET to configure & run)", "#1e293b", "#e2e8f0")
+
+        threading.Thread(target=fetch, daemon=True).start()
+        self.root.after(1500, self._poll_loop)
+
+    def _on_close(self) -> None:
+        self._mgr.stop_agent()
+        self.root.destroy()
+
+
+def main() -> None:
+    root = tk.Tk()
+    EdgeDesktopApp(root)
+    root.mainloop()
+
+
+if __name__ == "__main__":
+    main()
+'@ | Set-Content -Encoding UTF8 edge_desktop_app.py
+
+@'
+# Run in PowerShell as Administrator on HP Victus (System 3 - Edge Target)
+$ErrorActionPreference = "Stop"
+
+Write-Host "=== System 3 (Edge Target) Windows Setup ===" -ForegroundColor Cyan
+
+$wifi = Get-NetAdapter | Where-Object { $_.Status -eq "Up" -and $_.InterfaceDescription -match "Wi-Fi|Wireless|WLAN|802\.11" } | Select-Object -First 1
+if (-not $wifi) {
+    $wifi = Get-NetAdapter | Where-Object { $_.Status -eq "Up" -and $_.Name -notmatch "Loopback|vEthernet|Bluetooth" } | Select-Object -First 1
+}
+if (-not $wifi) {
+    throw "No active network adapter found. Connect to your hotspot/Wi-Fi first."
+}
+
+$ifName = $wifi.Name
+Write-Host "Detected active adapter: $ifName" -ForegroundColor Green
+
+Write-Host "[1/4] Setting static IP 192.168.1.30 on $ifName..."
+netsh interface ip set address name="$ifName" static 192.168.1.30 255.255.255.0 192.168.1.1
+netsh interface ip set dns name="$ifName" static 8.8.8.8
+
+Write-Host "[2/4] Opening Windows Firewall for ICMP, TCP 9100/8080/53, UDP 53..."
+New-NetFirewallRule -DisplayName "NOC Edge ICMPv4" -Protocol ICMPv4 -IcmpType 8 -Direction Inbound -Action Allow -ErrorAction SilentlyContinue | Out-Null
+New-NetFirewallRule -DisplayName "NOC Edge Ports TCP" -Protocol TCP -LocalPort 9100,8080,53 -Direction Inbound -Action Allow -ErrorAction SilentlyContinue | Out-Null
+New-NetFirewallRule -DisplayName "NOC Edge DNS UDP" -Protocol UDP -LocalPort 53 -Direction Inbound -Action Allow -ErrorAction SilentlyContinue | Out-Null
+
+Write-Host "[3/4] Adding static route to Brain (192.168.1.10) via Error Controller (192.168.1.20)..."
+route delete 192.168.1.10 2>$null | Out-Null
+route add 192.168.1.10 mask 255.255.255.255 192.168.1.20
+
+Write-Host "[4/4] Creating Python virtual environment and installing packages..."
+Set-Location $PSScriptRoot
+if (-not (Test-Path ".venv")) {
+    python -m venv .venv
+}
+.\.venv\Scripts\python -m pip install --upgrade pip
+.\.venv\Scripts\pip install -r requirements.txt
+
+Write-Host "`nSetup complete! Run start_edge.bat (as Administrator) to launch System 3." -ForegroundColor Green
+'@ | Set-Content -Encoding UTF8 setup_windows.ps1
+
+@'
+# Run in PowerShell as Administrator after the demo to restore normal DHCP Wi-Fi
+$wifi = Get-NetAdapter | Where-Object { $_.Status -eq "Up" -and $_.InterfaceDescription -match "Wi-Fi|Wireless|WLAN|802\.11" } | Select-Object -First 1
+if (-not $wifi) {
+    $wifi = Get-NetAdapter | Where-Object { $_.Status -eq "Up" -and $_.Name -notmatch "Loopback|vEthernet|Bluetooth" } | Select-Object -First 1
+}
+if ($wifi) {
+    $ifName = $wifi.Name
+    netsh interface ip set address name="$ifName" dhcp
+    netsh interface ip set dns name="$ifName" dhcp
+    Write-Host "Restored DHCP on $ifName." -ForegroundColor Green
+}
+route delete 192.168.1.10 2>$null | Out-Null
+Write-Host "Removed static host route." -ForegroundColor Green
+'@ | Set-Content -Encoding UTF8 reset_network.ps1
+
+@'
+@echo off
+cd /d "%~dp0"
+:: Auto-request Administrator privileges so netsh/firewall/route/port-53 work cleanly
+net session >nul 2>&1
+if %errorlevel% neq 0 (
+    powershell -Command "Start-Process -FilePath '%~f0' -Verb RunAs"
+    exit /b
+)
+
+if exist ".venv\Scripts\pythonw.exe" (
+    start "" ".venv\Scripts\pythonw.exe" "%~dp0edge_desktop_app.py"
+) else (
+    start "" python "%~dp0edge_desktop_app.py"
+)
+'@ | Set-Content -Encoding ASCII Start_Edge_App.bat
+
+@'
+@echo off
+cd /d "%~dp0"
+echo Starting System 3 (Edge Target) Agent on port 9100 + Telecom 8080...
+start "System 3 - Edge Agent (9100)" cmd /k ".venv\Scripts\python.exe -m uvicorn edge_agent:app --host 0.0.0.0 --port 9100"
+timeout /t 2 /nobreak >nul
+start "System 3 - Live Cascading Monitor" cmd /k ".venv\Scripts\python.exe edge_monitor.py"
+'@ | Set-Content -Encoding ASCII start_edge.bat
+```

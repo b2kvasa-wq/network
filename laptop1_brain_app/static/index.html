@@ -1,0 +1,508 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NOC Network Defender — System 1 (Brain)</title>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --panel: #111a2e;
+      --border: #233252;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --green: #10b981;
+      --red: #ef4444;
+      --amber: #f59e0b;
+      --cyan: #38bdf8;
+      --purple: #a78bfa;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 14px 22px;
+      background: #0f172a;
+      border-bottom: 1px solid var(--border);
+    }
+    .brand h1 { margin: 0; font-size: 1.2rem; letter-spacing: 0.4px; }
+    .brand p { margin: 2px 0 0; font-size: 0.82rem; color: var(--muted); }
+    .hud { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+    .pill {
+      padding: 7px 12px;
+      border-radius: 8px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      font-size: 0.85rem;
+      font-weight: 600;
+    }
+    .pill.ok { border-color: var(--green); color: var(--green); }
+    .pill.alert { border-color: var(--red); color: #fecaca; background: rgba(239,68,68,0.16); animation: pulse 1.2s infinite; }
+    @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.72; } }
+
+    .btn {
+      border: 1px solid var(--border);
+      background: #1e293b;
+      color: var(--text);
+      padding: 8px 13px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-weight: 600;
+      font-size: 0.84rem;
+      text-decoration: none;
+    }
+    .btn:hover { background: #334155; }
+    .btn-solve {
+      background: linear-gradient(135deg, #f59e0b, #ef4444);
+      border: none;
+      color: #fff;
+      font-size: 0.96rem;
+      padding: 11px 18px;
+      box-shadow: 0 4px 14px rgba(239,68,68,0.35);
+    }
+    .btn-solve:disabled { opacity: 0.4; cursor: not-allowed; box-shadow: none; }
+
+    .container { max-width: 1380px; margin: 0 auto; padding: 18px; display: grid; gap: 16px; }
+    .grid-2 { display: grid; grid-template-columns: 1.2fr 1fr; gap: 16px; }
+    @media (max-width: 980px) { .grid-2 { grid-template-columns: 1fr; } }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+    }
+    .card h2 {
+      margin: 0 0 12px;
+      font-size: 0.98rem;
+      color: var(--cyan);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .metrics-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 10px;
+      margin-top: 10px;
+    }
+    .metric-box {
+      background: #0d1526;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px;
+    }
+    .metric-box .label { font-size: 0.74rem; color: var(--muted); text-transform: uppercase; }
+    .metric-box .val { font-size: 1.05rem; font-weight: 700; margin-top: 4px; }
+
+    .steps { margin: 10px 0; padding-left: 20px; }
+    .steps li { margin-bottom: 6px; line-height: 1.42; }
+
+    .cite {
+      background: #0d1526;
+      border-left: 3px solid var(--purple);
+      padding: 8px 10px;
+      border-radius: 6px;
+      margin-bottom: 8px;
+      font-size: 0.84rem;
+    }
+    .cite strong { color: var(--purple); }
+
+    .cli-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+    .chip {
+      background: #17253e;
+      border: 1px solid #2b416c;
+      color: var(--cyan);
+      padding: 4px 9px;
+      border-radius: 6px;
+      font-family: monospace;
+      font-size: 0.8rem;
+      cursor: pointer;
+    }
+    .chip:hover { background: #1e3254; }
+    .cli-row { display: flex; gap: 8px; }
+    .cli-row input {
+      flex: 1;
+      background: #090f1d;
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 8px;
+      padding: 9px 11px;
+      font-family: monospace;
+    }
+    pre.terminal {
+      background: #070b14;
+      border: 1px solid #1e293b;
+      color: #a7f3d0;
+      padding: 11px;
+      border-radius: 8px;
+      font-size: 0.82rem;
+      max-height: 220px;
+      overflow-y: auto;
+      white-space: pre-wrap;
+      margin-top: 10px;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 0.84rem; }
+    th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 600; }
+    .badge { padding: 3px 7px; border-radius: 5px; font-size: 0.75rem; font-weight: 700; }
+    .badge.open { background: rgba(239,68,68,0.2); color: #fca5a5; }
+    .badge.resolved { background: rgba(16,185,129,0.2); color: #6ee7b7; }
+    .muted { color: var(--muted); font-size: 0.86rem; }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <div class="brand">
+      <h1>NOC NETWORK DEFENDER — SYSTEM 1 (BRAIN)</h1>
+      <p>Real-Time Multi-Laptop Telecom Poller • Blast-Radius Correlator • Adaptive Hybrid RAG</p>
+    </div>
+    <div class="hud">
+      <div id="statusPill" class="pill ok">NETWORK HEALTHY</div>
+      <div class="pill">MTTR Timer: <span id="mttrTimer">0.0s</span></div>
+      <div class="pill">Score: <span id="scoreVal">0</span></div>
+      <div class="pill">Resolved: <span id="resolvedVal">0</span></div>
+      <button id="audioBtn" class="btn" onclick="toggleAudio()">Alarm Sound: ON</button>
+      <a class="btn" href="/api/export/postmortem" target="_blank">Post-Mortem (.md)</a>
+      <a class="btn" href="/api/export/itsm" target="_blank">ITSM (.json)</a>
+    </div>
+  </div>
+
+  <div class="container">
+    <!-- Live 60 FPS Topology + Wire Telemetry -->
+    <div class="card">
+      <h2>
+        <span>Live 3-Laptop Telecom Chain Topology</span>
+        <span class="muted" id="lastUpdated">Polling every 2s...</span>
+      </h2>
+      <svg id="topoSvg" viewBox="0 0 980 185" width="100%" height="185" style="background:#080e1c;border-radius:10px;border:1px solid #1d2b48;">
+        <defs>
+          <filter id="glow"><feGaussianBlur stdDeviation="3" result="blur"/><feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+        </defs>
+        <!-- Links -->
+        <line id="link12" x1="205" y1="92" x2="430" y2="92" stroke="#10b981" stroke-width="4" stroke-dasharray="8 6"/>
+        <line id="link23" x1="550" y1="92" x2="775" y2="92" stroke="#10b981" stroke-width="4" stroke-dasharray="8 6"/>
+        <!-- Animated Packet Pulses -->
+        <circle id="pkt12" cx="250" cy="92" r="6" fill="#38bdf8" filter="url(#glow)"/>
+        <circle id="pkt23" cx="620" cy="92" r="6" fill="#38bdf8" filter="url(#glow)"/>
+        <!-- Hop Labels -->
+        <text id="hop12Label" x="318" y="75" fill="#94a3b8" font-size="12" text-anchor="middle">Hop 1: -- ms</text>
+        <text id="hop23Label" x="662" y="75" fill="#94a3b8" font-size="12" text-anchor="middle">Hop 2: -- ms</text>
+
+        <!-- Node 1: Brain -->
+        <rect id="node1Box" x="35" y="42" width="170" height="100" rx="12" fill="#13203b" stroke="#38bdf8" stroke-width="2"/>
+        <text x="120" y="74" fill="#38bdf8" font-size="13" font-weight="bold" text-anchor="middle">SYSTEM 1: BRAIN</text>
+        <text x="120" y="95" fill="#e2e8f0" font-size="12" text-anchor="middle">Client-A / NOC Console</text>
+        <text x="120" y="116" fill="#94a3b8" font-size="11" text-anchor="middle">192.168.1.10 (ROG)</text>
+
+        <!-- Node 2: Error Controller -->
+        <rect id="node2Box" x="395" y="42" width="190" height="100" rx="12" fill="#13203b" stroke="#10b981" stroke-width="2"/>
+        <text x="490" y="74" fill="#10b981" font-size="13" font-weight="bold" text-anchor="middle">SYSTEM 2: CONTROLLER</text>
+        <text x="490" y="95" fill="#e2e8f0" font-size="12" text-anchor="middle">CoreRouter-B (Transit)</text>
+        <text x="490" y="116" fill="#94a3b8" font-size="11" text-anchor="middle">192.168.1.20 (Kubuntu)</text>
+
+        <!-- Node 3: Edge Target -->
+        <rect id="node3Box" x="775" y="42" width="170" height="100" rx="12" fill="#13203b" stroke="#10b981" stroke-width="2"/>
+        <text x="860" y="74" fill="#10b981" font-size="13" font-weight="bold" text-anchor="middle">SYSTEM 3: EDGE TARGET</text>
+        <text x="860" y="95" fill="#e2e8f0" font-size="12" text-anchor="middle">Tower-402 / EdgeRouter-D</text>
+        <text x="860" y="116" fill="#94a3b8" font-size="11" text-anchor="middle">192.168.1.30 (Victus)</text>
+      </svg>
+
+      <div class="metrics-grid">
+        <div class="metric-box"><div class="label">Controller RTT</div><div class="val" id="mCtrlRtt">--</div></div>
+        <div class="metric-box"><div class="label">Edge End-to-End RTT</div><div class="val" id="mEdgeRtt">--</div></div>
+        <div class="metric-box"><div class="label">Edge Packet Loss</div><div class="val" id="mEdgeLoss">--</div></div>
+        <div class="metric-box"><div class="label">1472B DF MTU Probe</div><div class="val" id="mMtu">--</div></div>
+        <div class="metric-box"><div class="label">Telecom Port 8080</div><div class="val" id="mTcp8080">--</div></div>
+        <div class="metric-box"><div class="label">DNS Probe (Port 53)</div><div class="val" id="mDns">--</div></div>
+        <div class="metric-box"><div class="label">IP Forward / DHCP</div><div class="val" id="mFwdDhcp">--</div></div>
+        <div class="metric-box"><div class="label">Blast Radius</div><div class="val" id="mBlast">0%</div></div>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <!-- Incident + RAG Playbook -->
+      <div class="card">
+        <h2>
+          <span>Active Incident &amp; Adaptive RAG Playbook</span>
+          <button id="autoSolveBtn" class="btn btn-solve" disabled onclick="triggerAutoSolve()">⚡ Auto-Solve Error</button>
+        </h2>
+        <div id="incidentPanel">
+          <p class="muted">No active faults detected. Inject an error on System 2 (Kubuntu) to begin a live troubleshooting mission.</p>
+        </div>
+      </div>
+
+      <!-- Mode A: Guided Manual Solve NOC CLI + RAG Query -->
+      <div style="display:grid;gap:16px;">
+        <div class="card">
+          <h2><span>Mode A: Guided Manual Solve (NOC CLI → System 2)</span></h2>
+          <div class="cli-chips">
+            <button class="chip" onclick="sendCli('show faults')">show faults</button>
+            <button class="chip" onclick="sendCli('show interface')">show interface</button>
+            <button class="chip" onclick="sendCli('show mtu')">show mtu</button>
+            <button class="chip" onclick="sendCli('show route')">show route</button>
+            <button class="chip" onclick="sendCli('show tc')">show tc</button>
+            <button class="chip" onclick="sendCli('reset all')">reset all</button>
+          </div>
+          <div class="cli-row">
+            <input id="cliInput" type="text" placeholder="Type command (e.g. fix CFG-MTU-MISMATCH-010)" onkeydown="if(event.key==='Enter')sendCli()" />
+            <button class="btn" onclick="sendCli()">Run</button>
+          </div>
+          <pre id="cliOutput" class="terminal">NOC CLI ready. Click a diagnostic chip or type a fix command...</pre>
+        </div>
+
+        <div class="card">
+          <h2><span>Manual RAG Knowledge Lookup (Hybrid BM25 + Vector + RRF)</span></h2>
+          <div class="cli-row">
+            <input id="ragInput" type="text" placeholder="Describe symptom (e.g. large packets fail while small ping works)" onkeydown="if(event.key==='Enter')queryRag()" />
+            <button class="btn" onclick="queryRag()">Search KB</button>
+          </div>
+          <pre id="ragOutput" class="terminal">Enter any telecom symptom or alarm code to test Adaptive RAG retrieval...</pre>
+        </div>
+      </div>
+    </div>
+
+    <!-- Ticket History & Scoreboard -->
+    <div class="card">
+      <h2><span>Incident Ticket Log &amp; Game Scoreboard (SQLite WAL)</span></h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Ticket</th><th>Alarm Code</th><th>OSI Layer</th><th>Severity</th>
+            <th>Blast Radius</th><th>Status</th><th>Mode</th><th>MTTR</th><th>Score</th>
+          </tr>
+        </thead>
+        <tbody id="ticketRows">
+          <tr><td colspan="9" class="muted">No tickets logged yet.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <script>
+    let audioEnabled = true;
+    let lastBeepTime = 0;
+    let faultStartMs = null;
+    let currentAlarm = null;
+    let animPhase = 0;
+    let animHealthy = true;
+
+    function toggleAudio() {
+      audioEnabled = !audioEnabled;
+      document.getElementById('audioBtn').textContent = `Alarm Sound: ${audioEnabled ? 'ON' : 'OFF'}`;
+    }
+
+    function playDualToneAlarm() {
+      if (!audioEnabled) return;
+      const now = Date.now();
+      if (now - lastBeepTime < 6000) return;
+      lastBeepTime = now;
+      try {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        [880, 660].forEach((freq, idx) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.value = freq;
+          gain.gain.value = 0.05;
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          const start = ctx.currentTime + idx * 0.16;
+          osc.start(start);
+          osc.stop(start + 0.14);
+        });
+      } catch (_) {}
+    }
+
+    function animatePackets() {
+      animPhase = (animPhase + (animHealthy ? 0.015 : 0.004)) % 1;
+      const p1 = document.getElementById('pkt12');
+      const p2 = document.getElementById('pkt23');
+      p1.setAttribute('cx', String(205 + animPhase * 190));
+      p2.setAttribute('cx', String(585 + animPhase * 190));
+      if (faultStartMs !== null) {
+        document.getElementById('mttrTimer').textContent = ((Date.now() - faultStartMs) / 1000).toFixed(1) + 's';
+      }
+      requestAnimationFrame(animatePackets);
+    }
+    requestAnimationFrame(animatePackets);
+
+    async function fetchState() {
+      try {
+        const res = await fetch('/api/state');
+        const data = await res.json();
+        renderState(data);
+      } catch (_) {}
+    }
+
+    function renderState(data) {
+      const corr = data.correlation || { healthy: true };
+      const probe = data.probe || {};
+      const ctrl = data.controller_health || {};
+      const rag = data.rag_diagnosis;
+      const sb = data.scoreboard || {};
+
+      document.getElementById('lastUpdated').textContent = `Updated: ${data.timestamp || '--'}`;
+      document.getElementById('scoreVal').textContent = sb.total_score ?? 0;
+      document.getElementById('resolvedVal').textContent = sb.resolved_count ?? 0;
+
+      animHealthy = Boolean(corr.healthy);
+      const pill = document.getElementById('statusPill');
+      if (corr.healthy) {
+        pill.className = 'pill ok';
+        pill.textContent = 'NETWORK HEALTHY';
+        faultStartMs = null;
+        currentAlarm = null;
+        document.getElementById('mttrTimer').textContent = '0.0s';
+      } else {
+        pill.className = 'pill alert';
+        pill.textContent = `OUTAGE: ${corr.primary_alarm}`;
+        if (currentAlarm !== corr.primary_alarm) {
+          currentAlarm = corr.primary_alarm;
+          faultStartMs = Date.now();
+          playDualToneAlarm();
+        }
+      }
+
+      // Topology colors
+      const link12Color = probe.ctrl_icmp_ok ? '#10b981' : '#ef4444';
+      const link23Color = corr.healthy ? '#10b981' : (probe.edge_icmp_ok ? '#f59e0b' : '#ef4444');
+      document.getElementById('link12').setAttribute('stroke', link12Color);
+      document.getElementById('link23').setAttribute('stroke', link23Color);
+      document.getElementById('node2Box').setAttribute('stroke', corr.healthy ? '#10b981' : '#ef4444');
+      document.getElementById('node3Box').setAttribute('stroke', (corr.secondary_alarms && corr.secondary_alarms.length) ? '#f59e0b' : '#10b981');
+      document.getElementById('hop12Label').textContent = `Hop 1: ${probe.ctrl_rtt_ms != null ? probe.ctrl_rtt_ms.toFixed(0) + ' ms' : '--'}`;
+      document.getElementById('hop23Label').textContent = `Hop 2: ${probe.edge_rtt_ms != null ? probe.edge_rtt_ms.toFixed(0) + ' ms' : 'TIMEOUT'}`;
+
+      // Telemetry boxes
+      document.getElementById('mCtrlRtt').textContent = probe.ctrl_rtt_ms != null ? `${probe.ctrl_rtt_ms.toFixed(1)} ms` : (probe.ctrl_icmp_ok ? 'OK' : 'DOWN');
+      document.getElementById('mEdgeRtt').textContent = probe.edge_rtt_ms != null ? `${probe.edge_rtt_ms.toFixed(1)} ms` : 'TIMEOUT';
+      document.getElementById('mEdgeLoss').textContent = `${(probe.edge_loss_pct ?? 0).toFixed(0)}%`;
+      document.getElementById('mMtu').textContent = `${probe.edge_df_1472_ok ? 'PASS' : 'FAIL'} (MTU ${ctrl.wifi_mtu ?? '--'})`;
+      document.getElementById('mTcp8080').textContent = probe.ctrl_telecom_ok ? 'UP (8080)' : 'REFUSED';
+      document.getElementById('mDns').textContent = probe.dns_ok ? 'PASS (53)' : 'TIMEOUT';
+      document.getElementById('mFwdDhcp').textContent = `fwd=${ctrl.ip_forward ?? '--'} / dhcp=${ctrl.dhcp_pool_free ?? '--'}`;
+      document.getElementById('mBlast').textContent = `${corr.blast_radius_pct ?? 0}%`;
+
+      // Incident & RAG Playbook
+      const solveBtn = document.getElementById('autoSolveBtn');
+      const panel = document.getElementById('incidentPanel');
+      if (corr.healthy || !rag) {
+        solveBtn.disabled = true;
+        panel.innerHTML = `<p class="muted">All multi-hop probes are green. Inject any of the 9 errors on System 2 (Kubuntu) to trigger live root-cause detection and RAG guidance.</p>`;
+      } else {
+        solveBtn.disabled = Boolean(rag.abstained || !rag.auto_heal_available);
+        const stepsHtml = (rag.fix_steps || []).map(s => `<li>${s}</li>`).join('');
+        const citesHtml = (rag.citations || []).map(c =>
+          `<div class="cite"><strong>${c.source_id}</strong> (${c.vendor}) — ${c.title}<br><span class="muted">${c.excerpt}</span></div>`
+        ).join('');
+        const secHtml = (corr.secondary_alarms || []).length ? corr.secondary_alarms.join(', ') : 'None';
+        panel.innerHTML = `
+          <div style="margin-bottom:10px;">
+            <span class="badge open">${rag.alarm_code}</span>
+            <strong style="margin-left:8px;">${rag.title}</strong>
+            <span class="muted" style="margin-left:8px;">(${rag.osi_layer})</span>
+          </div>
+          <div class="muted" style="margin-bottom:8px;">
+            <strong>Root Source:</strong> ${rag.source_node} &nbsp;|&nbsp;
+            <strong>Secondary Edge Alerts:</strong> ${secHtml}<br>
+            <strong>RAG Path:</strong> ${rag.path_used} &nbsp;|&nbsp;
+            <strong>Confidence:</strong> ${(rag.confidence * 100).toFixed(1)}% (${rag.latency_ms} ms)
+          </div>
+          <div><strong>Root Cause:</strong> ${rag.root_cause}</div>
+          <ol class="steps">${stepsHtml}</ol>
+          <div style="margin-top:8px;"><strong>Manual CLI Command:</strong> <code>${(rag.cli_commands || []).join('  |  ')}</code></div>
+          <div style="margin-top:12px;">${citesHtml}</div>
+        `;
+      }
+
+      // Scoreboard table
+      const tbody = document.getElementById('ticketRows');
+      const tickets = sb.tickets || [];
+      if (!tickets.length) {
+        tbody.innerHTML = '<tr><td colspan="9" class="muted">No tickets logged yet.</td></tr>';
+      } else {
+        tbody.innerHTML = tickets.map(t => `
+          <tr>
+            <td><strong>${t.ticket_ref}</strong></td>
+            <td><code>${t.alarm_code}</code></td>
+            <td>${t.osi_layer}</td>
+            <td>${t.severity}</td>
+            <td>${t.blast_radius_pct}%</td>
+            <td><span class="badge ${t.status === 'RESOLVED' ? 'resolved' : 'open'}">${t.status}</span></td>
+            <td>${t.resolution_mode || '--'}</td>
+            <td>${t.mttr_sec != null ? t.mttr_sec + 's' : '--'}</td>
+            <td>${t.points_awarded || 0}</td>
+          </tr>
+        `).join('');
+      }
+    }
+
+    async function triggerAutoSolve() {
+      const btn = document.getElementById('autoSolveBtn');
+      btn.disabled = true;
+      btn.textContent = 'Healing & Verifying...';
+      try {
+        const res = await fetch('/api/auto-solve', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ alarm_code: currentAlarm })
+        });
+        const data = await res.json();
+        document.getElementById('cliOutput').textContent =
+          `[AUTO-SOLVE] ${data.alarm_code} -> verified_healthy=${data.verified_healthy}\nTicket: ${JSON.stringify(data.ticket || {}, null, 2)}`;
+        await fetchState();
+      } catch (err) {
+        document.getElementById('cliOutput').textContent = `[AUTO-SOLVE ERROR] ${err}`;
+      } finally {
+        btn.textContent = '⚡ Auto-Solve Error';
+      }
+    }
+
+    async function sendCli(presetCmd) {
+      const input = document.getElementById('cliInput');
+      const cmd = presetCmd || input.value.trim();
+      if (!cmd) return;
+      if (!presetCmd) input.value = '';
+      const outEl = document.getElementById('cliOutput');
+      try {
+        const res = await fetch('/api/cli', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ command: cmd })
+        });
+        const data = await res.json();
+        outEl.textContent = `> ${cmd}\n${data.output || JSON.stringify(data, null, 2)}`;
+        await fetchState();
+      } catch (err) {
+        outEl.textContent = `> ${cmd}\n[CLI ERROR] ${err}`;
+      }
+    }
+
+    async function queryRag() {
+      const q = document.getElementById('ragInput').value.trim();
+      if (!q) return;
+      const res = await fetch('/api/rag/query', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ query: q })
+      });
+      const data = await res.json();
+      document.getElementById('ragOutput').textContent = JSON.stringify(data, null, 2);
+    }
+
+    fetchState();
+    setInterval(fetchState, 2000);
+  </script>
+</body>
+</html>

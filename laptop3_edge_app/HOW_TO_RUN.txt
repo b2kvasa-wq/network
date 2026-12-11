@@ -1,0 +1,15 @@
+HOW TO RUN — LAPTOP 3 (HP VICTUS WINDOWS — SYSTEM 3: EDGE TARGET)
+=====================================================================
+Start Laptop 2 (Kubuntu .20) FIRST -> THIS LAPTOP SECOND -> Laptop 1 (ASUS ROG .10) THIRD.
+
+1. Double-click `Start_Edge_App.bat` in this folder.
+   (Click YES on the Windows Administrator UAC prompt.)
+2. In the Desktop App window, click `▶  START EDGE TARGET`.
+   - Sets static IP `192.168.1.30`, Firewall rules, and static route via `192.168.1.20`.
+   - Installs `.venv` automatically on first run.
+   - Starts ports `9100` (`/health`), `8080` (Telecom), and `53` (Mini DNS) and displays
+     live cascading RTT, packet loss, and downstream edge alarms.
+3. After Demo:
+   - Click `⏹  STOP & RESTORE WIFI (DHCP)` inside the Desktop App to revert to normal DHCP Wi-Fi.
+
+(For full details or manual commands, see `lap3.txt` in this folder.)

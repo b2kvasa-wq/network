@@ -1,0 +1,92 @@
+[
+  {
+    "ticket_id": "INC-8801",
+    "alarm_code": "LINK-DOWN-001",
+    "vendor": "Cisco IOS-XR",
+    "node": "Tower-115 / CoreRouter-B",
+    "symptom": "Total downstream blackout to edge tower after accidental FORWARD ACL drop.",
+    "root_cause": "iptables FORWARD chain blocked transit traffic between NOC and Edge subnet.",
+    "fix_steps": "Verify port 9100 management access, remove FORWARD DROP rules, verify ICMP recovery.",
+    "cli_command": "fix LINK-DOWN-001"
+  },
+  {
+    "ticket_id": "INC-8804",
+    "alarm_code": "PKT-DROP-002",
+    "vendor": "Juniper Junos",
+    "node": "Tower-209 / CoreRouter-B",
+    "symptom": "35% packet loss on subscriber backhaul; normal management channel.",
+    "root_cause": "Faulty tc netem loss queue left active on egress interface.",
+    "fix_steps": "Inspect qdisc with 'show tc' and delete root netem queue.",
+    "cli_command": "fix PKT-DROP-002"
+  },
+  {
+    "ticket_id": "INC-8807",
+    "alarm_code": "LAT-HIGH-003",
+    "vendor": "Nokia SR OS",
+    "node": "Tower-318 / CoreRouter-B",
+    "symptom": "RTT jumped to 450ms causing BGP hold-timer warnings at edge.",
+    "root_cause": "Artificial/bufferbloat tc netem delay queue attached on transit interface.",
+    "fix_steps": "Run 'show tc' and clear delay qdisc.",
+    "cli_command": "fix LAT-HIGH-003"
+  },
+  {
+    "ticket_id": "INC-8809",
+    "alarm_code": "CONG-Q-004",
+    "vendor": "Ericsson Router 6000",
+    "node": "Tower-402 / CoreRouter-B",
+    "symptom": "Throughput collapsed to 256kbit with high jitter and 10% packet drops.",
+    "root_cause": "Congestion rate-limiter and delay/loss qdisc saturating edge queue.",
+    "fix_steps": "Clear tc rate-limiter via 'fix CONG-Q-004' and verify telemetry stabilizes.",
+    "cli_command": "fix CONG-Q-004"
+  },
+  {
+    "ticket_id": "INC-8810",
+    "alarm_code": "DNS-TIMEOUT-005",
+    "vendor": "Cisco Core DNS",
+    "node": "Tower-104 / CoreRouter-B",
+    "symptom": "IP pings passed but hostname resolution timed out on port 53.",
+    "root_cause": "UDP/TCP port 53 blocked in transit FORWARD firewall.",
+    "fix_steps": "Unblock port 53 forwarding rules and test DNS resolution.",
+    "cli_command": "fix DNS-TIMEOUT-005"
+  },
+  {
+    "ticket_id": "INC-8811",
+    "alarm_code": "DHCP-EXHAUST-006",
+    "vendor": "Nokia Core DHCP",
+    "node": "Tower-221 / CoreRouter-B",
+    "symptom": "New subscribers could not renew IP leases; free pool reported 0.",
+    "root_cause": "DHCP pool exhausted and UDP 67:68 blocked.",
+    "fix_steps": "Clear stale leases and unblock UDP 67:68.",
+    "cli_command": "fix DHCP-EXHAUST-006"
+  },
+  {
+    "ticket_id": "INC-8812",
+    "alarm_code": "BGP-ROUTE-FLAP-007",
+    "vendor": "Juniper MX",
+    "node": "Tower-402 / CoreRouter-B",
+    "symptom": "Hop 1 reachable, Hop 2 unreachable; edge node disconnected.",
+    "root_cause": "Kernel IPv4 forwarding disabled (net.ipv4.ip_forward=0).",
+    "fix_steps": "Check 'show route' and restore net.ipv4.ip_forward=1.",
+    "cli_command": "fix BGP-ROUTE-FLAP-007"
+  },
+  {
+    "ticket_id": "INC-8815",
+    "alarm_code": "IF-ADMIN-DOWN-009",
+    "vendor": "Ericsson Baseband",
+    "node": "Tower-402 / CoreRouter-B",
+    "symptom": "Port 8080 Connection Refused while ICMP ping still responded.",
+    "root_cause": "Virtual telecom interface telecom0 set DOWN and worker stopped.",
+    "fix_steps": "Check 'show interface', bring telecom0 UP, and restart port 8080 worker.",
+    "cli_command": "fix IF-ADMIN-DOWN-009"
+  },
+  {
+    "ticket_id": "INC-8818",
+    "alarm_code": "CFG-MTU-MISMATCH-010",
+    "vendor": "Cisco IOS-XE",
+    "node": "Tower-402 / CoreRouter-B",
+    "symptom": "Small pings passed; 1472-byte DF packets dropped silently.",
+    "root_cause": "Transit Wi-Fi interface MTU reduced to 900 bytes.",
+    "fix_steps": "Run 'show mtu', reset MTU to 1500, and verify 1472-byte DF ping passes.",
+    "cli_command": "fix CFG-MTU-MISMATCH-010"
+  }
+]

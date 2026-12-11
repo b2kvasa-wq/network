@@ -1,0 +1,15 @@
+# Python virtualenvs & caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.pyo
+.pytest_cache/
+
+# Runtime logs, SQLite DBs & local archives
+logs/*.log
+data/
+*.db
+*.db-wal
+*.db-shm
+*.zip

@@ -1,0 +1,101 @@
+[
+  {
+    "doc_id": "MAN-CISCO-L1-001",
+    "vendor": "Cisco IOS-XR / Linux Transit",
+    "alarm_code": "LINK-DOWN-001",
+    "osi_layer": "Layer 1/2",
+    "title": "Optical LOS / Forwarding Link Blackout",
+    "alarm_header": "ITU-T X.733 LINK-DOWN-001 (communicationsAlarm / lossOfSignal) — Transit link blackout between upstream controller and downstream edge node.",
+    "symptom": "100% ICMP timeout and TCP service timeout to downstream edge node while out-of-band management port 9100 on core router remains reachable. FORWARD chain or link ACL drops transit frames.",
+    "remediation": "1. Verify core transit router reachability on management port 9100. 2. Run 'show faults' or inspect iptables FORWARD chain on CoreRouter-B. 3. Flush transit DROP rules or run 'fix LINK-DOWN-001' / Auto-Solve. 4. Re-probe Edge Target to confirm 0% packet loss.",
+    "cli_commands": ["show faults", "show interface", "fix LINK-DOWN-001"]
+  },
+  {
+    "doc_id": "MAN-JUNIPER-L2-002",
+    "vendor": "Juniper Junos / Linux tc netem",
+    "alarm_code": "PKT-DROP-002",
+    "osi_layer": "Layer 2",
+    "title": "Data-Link Queue Discard & Random Packet Loss",
+    "alarm_header": "ITU-T X.733 PKT-DROP-002 (qualityOfServiceAlarm / degradedSignal) — High ingress/egress frame loss on transit queue.",
+    "symptom": "Intermittent 20% to 50% ICMP packet loss toward Edge Target while CoreRouter-B management port responds normally. Downstream cell tower reports EDGE-PKT-LOSS and voice/data frame drops.",
+    "remediation": "1. Run 'show tc' on CoreRouter-B to inspect active qdisc netem loss queues. 2. Clear the corrupting netem queue (tc qdisc del dev <iface> root) or run 'fix PKT-DROP-002'. 3. Verify ICMP loss drops back to 0%.",
+    "cli_commands": ["show tc", "show faults", "fix PKT-DROP-002"]
+  },
+  {
+    "doc_id": "MAN-NOKIA-L34-003",
+    "vendor": "Nokia SR OS / Linux tc netem",
+    "alarm_code": "LAT-HIGH-003",
+    "osi_layer": "Layer 3/4",
+    "title": "Bufferbloat & Severe Transport Latency Spike",
+    "alarm_header": "ITU-T X.733 LAT-HIGH-003 (qualityOfServiceAlarm / responseTimeExcessive) — Transit RTT exceeds 300 ms SLA threshold.",
+    "symptom": "End-to-end RTT spikes to 400-500+ ms with jitter toward Edge Target while packet loss remains near 0%. Hold timers risk expiry and Edge Target raises EDGE-HIGH-LATENCY.",
+    "remediation": "1. Check 'show tc' on CoreRouter-B for injected delay/bufferbloat queuing rules. 2. Remove the delay qdisc using 'fix LAT-HIGH-003' or Auto-Solve. 3. Confirm RTT stabilizes below 50 ms.",
+    "cli_commands": ["show tc", "show faults", "fix LAT-HIGH-003"]
+  },
+  {
+    "doc_id": "MAN-ERICSSON-L23-004",
+    "vendor": "Ericsson Router 6000 / Linux tc",
+    "alarm_code": "CONG-Q-004",
+    "osi_layer": "Layer 2/3",
+    "title": "Interface Bandwidth Saturation & Queue Congestion",
+    "alarm_header": "ITU-T X.733 CONG-Q-004 (qualityOfServiceAlarm / congestion) — Token-bucket shaping or queue backpressure saturating transit interface.",
+    "symptom": "Combined high latency (>200ms), heavy jitter, bandwidth throttling (256 kbit cap), and 10%+ packet loss toward Edge Target causing telemetry stalls.",
+    "remediation": "1. Inspect active traffic-control shapers via 'show tc' on CoreRouter-B. 2. Remove rate-limiting qdisc via 'fix CONG-Q-004' or Auto-Solve to restore full link bandwidth. 3. Confirm steady low-latency telemetry.",
+    "cli_commands": ["show tc", "show interface", "fix CONG-Q-004"]
+  },
+  {
+    "doc_id": "MAN-CISCO-L7-005",
+    "vendor": "Cisco Umbrella / Core DNS",
+    "alarm_code": "DNS-TIMEOUT-005",
+    "osi_layer": "Layer 7",
+    "title": "DNS Resolution Timeout (UDP/TCP Port 53 Blocked)",
+    "alarm_header": "ITU-T X.733 DNS-TIMEOUT-005 (processingErrorAlarm / softwareError) — Hostname resolution failing while Layer 3 IP connectivity remains up.",
+    "symptom": "Raw ICMP pings and TCP port 8080 reach Edge Target normally, but UDP/TCP port 53 DNS queries for tower01.telecom.local time out or fail.",
+    "remediation": "1. Confirm Layer 3 IP reachability with ping, isolating the fault to Layer 7 DNS. 2. Inspect 'show faults' on CoreRouter-B for port 53 FORWARD drops. 3. Unblock UDP/TCP port 53 with 'fix DNS-TIMEOUT-005' and re-test hostname resolution.",
+    "cli_commands": ["show faults", "fix DNS-TIMEOUT-005"]
+  },
+  {
+    "doc_id": "MAN-NOKIA-L7-006",
+    "vendor": "Nokia Core DHCP / Linux",
+    "alarm_code": "DHCP-EXHAUST-006",
+    "osi_layer": "Layer 7",
+    "title": "DHCP Address Pool Exhaustion & Lease Drop",
+    "alarm_header": "ITU-T X.733 DHCP-EXHAUST-006 (processingErrorAlarm / outOfMemory) — Subscriber DHCP lease pool depleted (0 free leases) and UDP 67/68 blocked.",
+    "symptom": "Existing static sessions remain online, but dhcp_pool_free drops to 0 and UDP ports 67/68 are blocked on CoreRouter-B, preventing new subscriber handsets from obtaining IP leases.",
+    "remediation": "1. Check CoreRouter-B telemetry for dhcp_pool_free == 0 and active DHCP fault. 2. Purge stale leases and unblock UDP 67:68 using 'fix DHCP-EXHAUST-006' or Auto-Solve. 3. Confirm lease pool returns to 50 free leases.",
+    "cli_commands": ["show faults", "fix DHCP-EXHAUST-006"]
+  },
+  {
+    "doc_id": "MAN-JUNIPER-L3-007",
+    "vendor": "Juniper MX / Linux IPv4 Router",
+    "alarm_code": "BGP-ROUTE-FLAP-007",
+    "osi_layer": "Layer 3",
+    "title": "BGP/Transit Routing Table & IP Forwarding Failure",
+    "alarm_header": "ITU-T X.733 BGP-ROUTE-FLAP-007 (communicationsAlarm / routingFailure) — Upstream transit router stops forwarding packets toward edge subnet.",
+    "symptom": "Brain reaches CoreRouter-B (Hop 1) cleanly, but packets destined for Edge Target (Hop 2) fail with timeout or Destination Unreachable because net.ipv4.ip_forward=0.",
+    "remediation": "1. Run 'show route' on CoreRouter-B and check net.ipv4.ip_forward status. 2. Re-enable IPv4 forwarding (net.ipv4.ip_forward=1) via 'fix BGP-ROUTE-FLAP-007' or Auto-Solve. 3. Verify two-hop reachability to Edge Target.",
+    "cli_commands": ["show route", "show faults", "fix BGP-ROUTE-FLAP-007"]
+  },
+  {
+    "doc_id": "MAN-ERICSSON-L12-009",
+    "vendor": "Ericsson Baseband / Linux Interface",
+    "alarm_code": "IF-ADMIN-DOWN-009",
+    "osi_layer": "Layer 1/2",
+    "title": "Administrative Interface Shutdown & Telecom Port Down",
+    "alarm_header": "ITU-T X.733 IF-ADMIN-DOWN-009 (equipmentAlarm / interfaceShutdown) — Telecom interface telecom0 administratively DOWN and service port 8080 stopped.",
+    "symptom": "ICMP ping to CoreRouter-B still passes, but TCP port 8080 probe gets Connection Refused and interface telecom0 reports state DOWN.",
+    "remediation": "1. Run 'show interface' on CoreRouter-B to inspect telecom0 link state. 2. Bring telecom0 UP and restart TCP 8080 telecom worker via 'fix IF-ADMIN-DOWN-009' or Auto-Solve. 3. Verify TCP 8080 returns TELECOM-NODE-OK.",
+    "cli_commands": ["show interface", "show faults", "fix IF-ADMIN-DOWN-009"]
+  },
+  {
+    "doc_id": "MAN-CISCO-L23-010",
+    "vendor": "Cisco IOS-XE / Linux Path MTU",
+    "alarm_code": "CFG-MTU-MISMATCH-010",
+    "osi_layer": "Layer 2/3",
+    "title": "Path MTU Mismatch Blackhole (900 vs 1500 Bytes)",
+    "alarm_header": "ITU-T X.733 CFG-MTU-MISMATCH-010 (processingErrorAlarm / configurationOrCustomizationError) — Transit interface MTU lowered to 900 bytes causing DF packet drops.",
+    "symptom": "Small 32-byte or 64-byte ICMP pings pass normally, creating a false healthy appearance, while 1472-byte Don't Fragment (DF) payload probes fail immediately across CoreRouter-B.",
+    "remediation": "1. Run 'show mtu' or 'show interface' on CoreRouter-B to confirm Wi-Fi interface MTU dropped to 900. 2. Restore MTU to 1500 bytes via 'fix CFG-MTU-MISMATCH-010' or Auto-Solve. 3. Re-run 1472-byte DF probe to confirm path MTU recovery.",
+    "cli_commands": ["show mtu", "show interface", "fix CFG-MTU-MISMATCH-010"]
+  }
+]

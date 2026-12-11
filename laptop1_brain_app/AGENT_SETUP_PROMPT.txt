@@ -1,0 +1,49 @@
+ANTIGRAVITY HANDOFF MEMORY & SETUP INSTRUCTIONS — LAPTOP 1 (ASUS ROG WINDOWS)
+===============================================================================
+You are running inside `laptop1_brain_app` on **Laptop 1 (ASUS ROG, Windows 10/11)**
+for the 3-Laptop Real-Time Telecom NOC Network Defender project.
+
+1. PROJECT MEMORY & 3-LAPTOP TOPOLOGY
+   - Laptop 1 (THIS MACHINE — Brain NOC & RAG): Static IP `192.168.1.10`, Web UI `:8000`
+   - Laptop 2 (Kubuntu — Error Controller): Static IP `192.168.1.20`, Control `:9100`, Telecom `:8080`
+   - Laptop 3 (HP Victus — Edge Target): Static IP `192.168.1.30`, Control `:9100`, Telecom `:8080`, DNS `:53`
+   - All traffic between Laptop 1 (.10) and Laptop 3 (.30) MUST traverse Laptop 2 (.20)
+     so OS-level faults injected on Laptop 2 genuinely cascade to Laptop 3 and are
+     detected in real time by Laptop 1's parallel `WireProbeRunner` + `AlarmCorrelationEngine`
+     + Offline `HybridRAGEngine` (M1-M8: BM25 + TF-IDF Cosine + RRF K=60 + M8 abstention < 0.55).
+
+2. ALL CODE IS ALREADY FINISHED IN THIS FOLDER
+   Do NOT rewrite `src/`, `kb/`, `static/index.html`, or `brain_desktop_app.py`.
+   Your only job on this laptop is environment verification, subnet adaptation if
+   needed, Python `.venv` setup, running `pytest`, and guiding the user to launch!
+
+3. EXACT SETUP STEPS FOR YOU TO RUN ON THIS WINDOWS LAPTOP
+   Step A — Check hotspot subnet & Python:
+     Run `ipconfig` and `python --version`.
+     Look at the Wi-Fi adapter's Default Gateway (e.g. `192.168.1.1`).
+     If the hotspot uses a different subnet (e.g. `192.168.43.1` or `192.168.137.1`),
+     update the first 3 octets (`192.168.1`) in `config.env` AND `setup_windows.ps1`
+     to match (keep `.10` for Brain, `.20` for Controller, `.30` for Edge).
+
+   Step B — Create `.venv`, install packages, and run tests:
+     ```powershell
+     python -m venv .venv
+     .\.venv\Scripts\python -m pip install --upgrade pip
+     .\.venv\Scripts\pip install -r requirements.txt
+     .\.venv\Scripts\python -m pytest -v
+     ```
+     Confirm all 3 tests in `tests/test_brain.py` pass!
+
+   Step C — Network Configuration & Desktop App Launch (Requires Windows Admin UAC):
+     `setup_windows.ps1` runs `netsh` (static IP `.10`), `New-NetFirewallRule`
+     (ICMPv4 + TCP `8000`), and `route add` (`EDGE_IP` via `CONTROLLER_IP`).
+     - If your terminal is already running as Administrator, run:
+       `powershell -ExecutionPolicy Bypass -File .\setup_windows.ps1`
+     - Otherwise, tell the user to double-click `Start_Brain_App.bat` (accepting
+       the Windows UAC Admin prompt) and click `▶  START BRAIN NOC`.
+       It automatically runs `setup_windows.ps1`, starts `uvicorn src.server:app`
+       on `:8000`, and opens http://127.0.0.1:8000 in the browser.
+
+   Step D — Final Live Verification (after Laptop 2 & Laptop 3 are running):
+     Run `tracert -d <EDGE_IP>` and verify Hop 1 = `<CONTROLLER_IP>` (.20)
+     and Hop 2 = `<EDGE_IP>` (.30).
