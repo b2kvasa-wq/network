@@ -57,6 +57,2358 @@ mkdir C:\brain-noc-pc1\kb, C:\brain-noc-pc1\src, C:\brain-noc-pc1\static, C:\bra
 cd C:\brain-noc-pc1
 
 @'
+BRAIN_IP=192.168.1.10
+CONTROLLER_IP=192.168.1.20
+EDGE_IP=192.168.1.30
+CONTROL_PORT=9100
+TELECOM_PORT=8080
+DNS_PORT=53
+BRAIN_PORT=8000
+POLL_INTERVAL_SEC=2.0
+ABSTENTION_THRESHOLD=0.55
+'@ | Set-Content -Encoding UTF8 config.env
+
+@'
+fastapi>=0.115.0
+uvicorn>=0.30.0
+requests>=2.32.0
+rank-bm25>=0.2.2
+pytest>=8.0.0
+httpx>=0.27.0
+'@ | Set-Content -Encoding UTF8 requirements.txt
+
+@'
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+'@ | Set-Content -Encoding UTF8 pyproject.toml
+
+@'
+[
+  {
+    "doc_id": "MAN-CISCO-L1-001",
+    "vendor": "Cisco IOS-XR / Linux Transit",
+    "alarm_code": "LINK-DOWN-001",
+    "osi_layer": "Layer 1/2",
+    "title": "Optical LOS / Forwarding Link Blackout",
+    "alarm_header": "ITU-T X.733 LINK-DOWN-001 (communicationsAlarm / lossOfSignal) — Transit link blackout between upstream controller and downstream edge node.",
+    "symptom": "100% ICMP timeout and TCP service timeout to downstream edge node while out-of-band management port 9100 on core router remains reachable. FORWARD chain or link ACL drops transit frames.",
+    "remediation": "1. Verify core transit router reachability on management port 9100. 2. Run 'show faults' or inspect iptables FORWARD chain on CoreRouter-B. 3. Flush transit DROP rules or run 'fix LINK-DOWN-001' / Auto-Solve. 4. Re-probe Edge Target to confirm 0% packet loss.",
+    "cli_commands": ["show faults", "show interface", "fix LINK-DOWN-001"]
+  },
+  {
+    "doc_id": "MAN-JUNIPER-L2-002",
+    "vendor": "Juniper Junos / Linux tc netem",
+    "alarm_code": "PKT-DROP-002",
+    "osi_layer": "Layer 2",
+    "title": "Data-Link Queue Discard & Random Packet Loss",
+    "alarm_header": "ITU-T X.733 PKT-DROP-002 (qualityOfServiceAlarm / degradedSignal) — High ingress/egress frame loss on transit queue.",
+    "symptom": "Intermittent 20% to 50% ICMP packet loss toward Edge Target while CoreRouter-B management port responds normally. Downstream cell tower reports EDGE-PKT-LOSS and voice/data frame drops.",
+    "remediation": "1. Run 'show tc' on CoreRouter-B to inspect active qdisc netem loss queues. 2. Clear the corrupting netem queue (tc qdisc del dev <iface> root) or run 'fix PKT-DROP-002'. 3. Verify ICMP loss drops back to 0%.",
+    "cli_commands": ["show tc", "show faults", "fix PKT-DROP-002"]
+  },
+  {
+    "doc_id": "MAN-NOKIA-L34-003",
+    "vendor": "Nokia SR OS / Linux tc netem",
+    "alarm_code": "LAT-HIGH-003",
+    "osi_layer": "Layer 3/4",
+    "title": "Bufferbloat & Severe Transport Latency Spike",
+    "alarm_header": "ITU-T X.733 LAT-HIGH-003 (qualityOfServiceAlarm / responseTimeExcessive) — Transit RTT exceeds 300 ms SLA threshold.",
+    "symptom": "End-to-end RTT spikes to 400-500+ ms with jitter toward Edge Target while packet loss remains near 0%. Hold timers risk expiry and Edge Target raises EDGE-HIGH-LATENCY.",
+    "remediation": "1. Check 'show tc' on CoreRouter-B for injected delay/bufferbloat queuing rules. 2. Remove the delay qdisc using 'fix LAT-HIGH-003' or Auto-Solve. 3. Confirm RTT stabilizes below 50 ms.",
+    "cli_commands": ["show tc", "show faults", "fix LAT-HIGH-003"]
+  },
+  {
+    "doc_id": "MAN-ERICSSON-L23-004",
+    "vendor": "Ericsson Router 6000 / Linux tc",
+    "alarm_code": "CONG-Q-004",
+    "osi_layer": "Layer 2/3",
+    "title": "Interface Bandwidth Saturation & Queue Congestion",
+    "alarm_header": "ITU-T X.733 CONG-Q-004 (qualityOfServiceAlarm / congestion) — Token-bucket shaping or queue backpressure saturating transit interface.",
+    "symptom": "Combined high latency (>200ms), heavy jitter, bandwidth throttling (256 kbit cap), and 10%+ packet loss toward Edge Target causing telemetry stalls.",
+    "remediation": "1. Inspect active traffic-control shapers via 'show tc' on CoreRouter-B. 2. Remove rate-limiting qdisc via 'fix CONG-Q-004' or Auto-Solve to restore full link bandwidth. 3. Confirm steady low-latency telemetry.",
+    "cli_commands": ["show tc", "show interface", "fix CONG-Q-004"]
+  },
+  {
+    "doc_id": "MAN-CISCO-L7-005",
+    "vendor": "Cisco Umbrella / Core DNS",
+    "alarm_code": "DNS-TIMEOUT-005",
+    "osi_layer": "Layer 7",
+    "title": "DNS Resolution Timeout (UDP/TCP Port 53 Blocked)",
+    "alarm_header": "ITU-T X.733 DNS-TIMEOUT-005 (processingErrorAlarm / softwareError) — Hostname resolution failing while Layer 3 IP connectivity remains up.",
+    "symptom": "Raw ICMP pings and TCP port 8080 reach Edge Target normally, but UDP/TCP port 53 DNS queries for tower01.telecom.local time out or fail.",
+    "remediation": "1. Confirm Layer 3 IP reachability with ping, isolating the fault to Layer 7 DNS. 2. Inspect 'show faults' on CoreRouter-B for port 53 FORWARD drops. 3. Unblock UDP/TCP port 53 with 'fix DNS-TIMEOUT-005' and re-test hostname resolution.",
+    "cli_commands": ["show faults", "fix DNS-TIMEOUT-005"]
+  },
+  {
+    "doc_id": "MAN-NOKIA-L7-006",
+    "vendor": "Nokia Core DHCP / Linux",
+    "alarm_code": "DHCP-EXHAUST-006",
+    "osi_layer": "Layer 7",
+    "title": "DHCP Address Pool Exhaustion & Lease Drop",
+    "alarm_header": "ITU-T X.733 DHCP-EXHAUST-006 (processingErrorAlarm / outOfMemory) — Subscriber DHCP lease pool depleted (0 free leases) and UDP 67/68 blocked.",
+    "symptom": "Existing static sessions remain online, but dhcp_pool_free drops to 0 and UDP ports 67/68 are blocked on CoreRouter-B, preventing new subscriber handsets from obtaining IP leases.",
+    "remediation": "1. Check CoreRouter-B telemetry for dhcp_pool_free == 0 and active DHCP fault. 2. Purge stale leases and unblock UDP 67:68 using 'fix DHCP-EXHAUST-006' or Auto-Solve. 3. Confirm lease pool returns to 50 free leases.",
+    "cli_commands": ["show faults", "fix DHCP-EXHAUST-006"]
+  },
+  {
+    "doc_id": "MAN-JUNIPER-L3-007",
+    "vendor": "Juniper MX / Linux IPv4 Router",
+    "alarm_code": "BGP-ROUTE-FLAP-007",
+    "osi_layer": "Layer 3",
+    "title": "BGP/Transit Routing Table & IP Forwarding Failure",
+    "alarm_header": "ITU-T X.733 BGP-ROUTE-FLAP-007 (communicationsAlarm / routingFailure) — Upstream transit router stops forwarding packets toward edge subnet.",
+    "symptom": "Brain reaches CoreRouter-B (Hop 1) cleanly, but packets destined for Edge Target (Hop 2) fail with timeout or Destination Unreachable because net.ipv4.ip_forward=0.",
+    "remediation": "1. Run 'show route' on CoreRouter-B and check net.ipv4.ip_forward status. 2. Re-enable IPv4 forwarding (net.ipv4.ip_forward=1) via 'fix BGP-ROUTE-FLAP-007' or Auto-Solve. 3. Verify two-hop reachability to Edge Target.",
+    "cli_commands": ["show route", "show faults", "fix BGP-ROUTE-FLAP-007"]
+  },
+  {
+    "doc_id": "MAN-ERICSSON-L12-009",
+    "vendor": "Ericsson Baseband / Linux Interface",
+    "alarm_code": "IF-ADMIN-DOWN-009",
+    "osi_layer": "Layer 1/2",
+    "title": "Administrative Interface Shutdown & Telecom Port Down",
+    "alarm_header": "ITU-T X.733 IF-ADMIN-DOWN-009 (equipmentAlarm / interfaceShutdown) — Telecom interface telecom0 administratively DOWN and service port 8080 stopped.",
+    "symptom": "ICMP ping to CoreRouter-B still passes, but TCP port 8080 probe gets Connection Refused and interface telecom0 reports state DOWN.",
+    "remediation": "1. Run 'show interface' on CoreRouter-B to inspect telecom0 link state. 2. Bring telecom0 UP and restart TCP 8080 telecom worker via 'fix IF-ADMIN-DOWN-009' or Auto-Solve. 3. Verify TCP 8080 returns TELECOM-NODE-OK.",
+    "cli_commands": ["show interface", "show faults", "fix IF-ADMIN-DOWN-009"]
+  },
+  {
+    "doc_id": "MAN-CISCO-L23-010",
+    "vendor": "Cisco IOS-XE / Linux Path MTU",
+    "alarm_code": "CFG-MTU-MISMATCH-010",
+    "osi_layer": "Layer 2/3",
+    "title": "Path MTU Mismatch Blackhole (900 vs 1500 Bytes)",
+    "alarm_header": "ITU-T X.733 CFG-MTU-MISMATCH-010 (processingErrorAlarm / configurationOrCustomizationError) — Transit interface MTU lowered to 900 bytes causing DF packet drops.",
+    "symptom": "Small 32-byte or 64-byte ICMP pings pass normally, creating a false healthy appearance, while 1472-byte Don't Fragment (DF) payload probes fail immediately across CoreRouter-B.",
+    "remediation": "1. Run 'show mtu' or 'show interface' on CoreRouter-B to confirm Wi-Fi interface MTU dropped to 900. 2. Restore MTU to 1500 bytes via 'fix CFG-MTU-MISMATCH-010' or Auto-Solve. 3. Re-run 1472-byte DF probe to confirm path MTU recovery.",
+    "cli_commands": ["show mtu", "show interface", "fix CFG-MTU-MISMATCH-010"]
+  }
+]
+'@ | Set-Content -Encoding UTF8 kb\vendor_manuals.json
+
+@'
+[
+  {
+    "ticket_id": "INC-8801",
+    "alarm_code": "LINK-DOWN-001",
+    "vendor": "Cisco IOS-XR",
+    "node": "Tower-115 / CoreRouter-B",
+    "symptom": "Total downstream blackout to edge tower after accidental FORWARD ACL drop.",
+    "root_cause": "iptables FORWARD chain blocked transit traffic between NOC and Edge subnet.",
+    "fix_steps": "Verify port 9100 management access, remove FORWARD DROP rules, verify ICMP recovery.",
+    "cli_command": "fix LINK-DOWN-001"
+  },
+  {
+    "ticket_id": "INC-8804",
+    "alarm_code": "PKT-DROP-002",
+    "vendor": "Juniper Junos",
+    "node": "Tower-209 / CoreRouter-B",
+    "symptom": "35% packet loss on subscriber backhaul; normal management channel.",
+    "root_cause": "Faulty tc netem loss queue left active on egress interface.",
+    "fix_steps": "Inspect qdisc with 'show tc' and delete root netem queue.",
+    "cli_command": "fix PKT-DROP-002"
+  },
+  {
+    "ticket_id": "INC-8807",
+    "alarm_code": "LAT-HIGH-003",
+    "vendor": "Nokia SR OS",
+    "node": "Tower-318 / CoreRouter-B",
+    "symptom": "RTT jumped to 450ms causing BGP hold-timer warnings at edge.",
+    "root_cause": "Artificial/bufferbloat tc netem delay queue attached on transit interface.",
+    "fix_steps": "Run 'show tc' and clear delay qdisc.",
+    "cli_command": "fix LAT-HIGH-003"
+  },
+  {
+    "ticket_id": "INC-8809",
+    "alarm_code": "CONG-Q-004",
+    "vendor": "Ericsson Router 6000",
+    "node": "Tower-402 / CoreRouter-B",
+    "symptom": "Throughput collapsed to 256kbit with high jitter and 10% packet drops.",
+    "root_cause": "Congestion rate-limiter and delay/loss qdisc saturating edge queue.",
+    "fix_steps": "Clear tc rate-limiter via 'fix CONG-Q-004' and verify telemetry stabilizes.",
+    "cli_command": "fix CONG-Q-004"
+  },
+  {
+    "ticket_id": "INC-8810",
+    "alarm_code": "DNS-TIMEOUT-005",
+    "vendor": "Cisco Core DNS",
+    "node": "Tower-104 / CoreRouter-B",
+    "symptom": "IP pings passed but hostname resolution timed out on port 53.",
+    "root_cause": "UDP/TCP port 53 blocked in transit FORWARD firewall.",
+    "fix_steps": "Unblock port 53 forwarding rules and test DNS resolution.",
+    "cli_command": "fix DNS-TIMEOUT-005"
+  },
+  {
+    "ticket_id": "INC-8811",
+    "alarm_code": "DHCP-EXHAUST-006",
+    "vendor": "Nokia Core DHCP",
+    "node": "Tower-221 / CoreRouter-B",
+    "symptom": "New subscribers could not renew IP leases; free pool reported 0.",
+    "root_cause": "DHCP pool exhausted and UDP 67:68 blocked.",
+    "fix_steps": "Clear stale leases and unblock UDP 67:68.",
+    "cli_command": "fix DHCP-EXHAUST-006"
+  },
+  {
+    "ticket_id": "INC-8812",
+    "alarm_code": "BGP-ROUTE-FLAP-007",
+    "vendor": "Juniper MX",
+    "node": "Tower-402 / CoreRouter-B",
+    "symptom": "Hop 1 reachable, Hop 2 unreachable; edge node disconnected.",
+    "root_cause": "Kernel IPv4 forwarding disabled (net.ipv4.ip_forward=0).",
+    "fix_steps": "Check 'show route' and restore net.ipv4.ip_forward=1.",
+    "cli_command": "fix BGP-ROUTE-FLAP-007"
+  },
+  {
+    "ticket_id": "INC-8815",
+    "alarm_code": "IF-ADMIN-DOWN-009",
+    "vendor": "Ericsson Baseband",
+    "node": "Tower-402 / CoreRouter-B",
+    "symptom": "Port 8080 Connection Refused while ICMP ping still responded.",
+    "root_cause": "Virtual telecom interface telecom0 set DOWN and worker stopped.",
+    "fix_steps": "Check 'show interface', bring telecom0 UP, and restart port 8080 worker.",
+    "cli_command": "fix IF-ADMIN-DOWN-009"
+  },
+  {
+    "ticket_id": "INC-8818",
+    "alarm_code": "CFG-MTU-MISMATCH-010",
+    "vendor": "Cisco IOS-XE",
+    "node": "Tower-402 / CoreRouter-B",
+    "symptom": "Small pings passed; 1472-byte DF packets dropped silently.",
+    "root_cause": "Transit Wi-Fi interface MTU reduced to 900 bytes.",
+    "fix_steps": "Run 'show mtu', reset MTU to 1500, and verify 1472-byte DF ping passes.",
+    "cli_command": "fix CFG-MTU-MISMATCH-010"
+  }
+]
+'@ | Set-Content -Encoding UTF8 kb\past_tickets.json
+
+@'
+"""System 1 (Brain): NOC Mind Controller, Correlator, and Adaptive Hybrid RAG."""
+'@ | Set-Content -Encoding UTF8 src\__init__.py
+
+@'
+"""Configuration and ITU-T X.733 catalog definitions for System 1 (Brain)."""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from pathlib import Path
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_ENV_PATH = PROJECT_ROOT / "config.env"
+
+
+def _load_env(env_path: Path) -> dict[str, str]:
+    values: dict[str, str] = {}
+    if not env_path.exists():
+        return values
+    for raw_line in env_path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        values[k.strip()] = v.strip()
+    return values
+
+
+@dataclass(frozen=True)
+class BrainSettings:
+    BRAIN_IP: str
+    CONTROLLER_IP: str
+    EDGE_IP: str
+    CONTROL_PORT: int
+    TELECOM_PORT: int
+    DNS_PORT: int
+    BRAIN_PORT: int
+    POLL_INTERVAL_SEC: float
+    ABSTENTION_THRESHOLD: float
+    PROJECT_ROOT: Path
+    KB_DIR: Path
+    DB_PATH: Path
+
+
+def load_settings(env_path: Path | None = None) -> BrainSettings:
+    file_vals = _load_env(env_path or DEFAULT_ENV_PATH)
+
+    def get(key: str, default: str) -> str:
+        return os.environ.get(key) or file_vals.get(key) or default
+
+    data_dir = PROJECT_ROOT / "data"
+    data_dir.mkdir(parents=True, exist_ok=True)
+
+    return BrainSettings(
+        BRAIN_IP=get("BRAIN_IP", "192.168.1.10"),
+        CONTROLLER_IP=get("CONTROLLER_IP", "192.168.1.20"),
+        EDGE_IP=get("EDGE_IP", "192.168.1.30"),
+        CONTROL_PORT=int(get("CONTROL_PORT", "9100")),
+        TELECOM_PORT=int(get("TELECOM_PORT", "8080")),
+        DNS_PORT=int(get("DNS_PORT", "53")),
+        BRAIN_PORT=int(get("BRAIN_PORT", "8000")),
+        POLL_INTERVAL_SEC=float(get("POLL_INTERVAL_SEC", "2.0")),
+        ABSTENTION_THRESHOLD=float(get("ABSTENTION_THRESHOLD", "0.55")),
+        PROJECT_ROOT=PROJECT_ROOT,
+        KB_DIR=PROJECT_ROOT / "kb",
+        DB_PATH=data_dir / "noc_tickets.db",
+    )
+
+
+X733_METADATA: dict[str, dict[str, str]] = {
+    "LINK-DOWN-001": {
+        "name": "Link Failure",
+        "osi_layer": "Layer 1/2",
+        "eventType": "communicationsAlarm",
+        "probableCause": "lossOfSignal",
+        "perceivedSeverity": "CRITICAL",
+    },
+    "PKT-DROP-002": {
+        "name": "Packet Loss",
+        "osi_layer": "Layer 2",
+        "eventType": "qualityOfServiceAlarm",
+        "probableCause": "degradedSignal",
+        "perceivedSeverity": "MAJOR",
+    },
+    "LAT-HIGH-003": {
+        "name": "High Latency",
+        "osi_layer": "Layer 3/4",
+        "eventType": "qualityOfServiceAlarm",
+        "probableCause": "responseTimeExcessive",
+        "perceivedSeverity": "MAJOR",
+    },
+    "CONG-Q-004": {
+        "name": "Network Congestion",
+        "osi_layer": "Layer 2/3",
+        "eventType": "qualityOfServiceAlarm",
+        "probableCause": "congestion",
+        "perceivedSeverity": "MAJOR",
+    },
+    "DNS-TIMEOUT-005": {
+        "name": "DNS Failure",
+        "osi_layer": "Layer 7",
+        "eventType": "processingErrorAlarm",
+        "probableCause": "softwareError",
+        "perceivedSeverity": "MAJOR",
+    },
+    "DHCP-EXHAUST-006": {
+        "name": "DHCP Failure",
+        "osi_layer": "Layer 7",
+        "eventType": "processingErrorAlarm",
+        "probableCause": "outOfMemory",
+        "perceivedSeverity": "MINOR",
+    },
+    "BGP-ROUTE-FLAP-007": {
+        "name": "Routing Failure",
+        "osi_layer": "Layer 3",
+        "eventType": "communicationsAlarm",
+        "probableCause": "routingFailure",
+        "perceivedSeverity": "CRITICAL",
+    },
+    "IF-ADMIN-DOWN-009": {
+        "name": "Interface Admin Down",
+        "osi_layer": "Layer 1/2",
+        "eventType": "equipmentAlarm",
+        "probableCause": "interfaceShutdown",
+        "perceivedSeverity": "CRITICAL",
+    },
+    "CFG-MTU-MISMATCH-010": {
+        "name": "MTU Mismatch",
+        "osi_layer": "Layer 2/3",
+        "eventType": "processingErrorAlarm",
+        "probableCause": "configurationOrCustomizationError",
+        "perceivedSeverity": "MAJOR",
+    },
+}
+'@ | Set-Content -Encoding UTF8 src\config.py
+
+@'
+"""Adaptive Dual-Path Hybrid RAG Engine (Modules M1-M8) for System 1 (Brain)."""
+
+from __future__ import annotations
+
+import json
+import math
+import re
+import time
+from collections import Counter
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from src.config import X733_METADATA
+
+try:  # Optional accelerated libraries; pure-Python math fallback runs if absent
+    import numpy as np  # type: ignore
+    from rank_bm25 import BM25Okapi  # type: ignore
+    from sklearn.feature_extraction.text import TfidfVectorizer  # type: ignore
+    from sklearn.metrics.pairwise import cosine_similarity  # type: ignore
+
+    _HAS_SKLEARN = True
+except ImportError:
+    _HAS_SKLEARN = False
+
+_TOKEN_RE = re.compile(r"[a-z0-9_.\-]+")
+_ALARM_RE = re.compile(
+    r"\b(LINK-DOWN-001|PKT-DROP-002|LAT-HIGH-003|CONG-Q-004|DNS-TIMEOUT-005|"
+    r"DHCP-EXHAUST-006|BGP-ROUTE-FLAP-007|IF-ADMIN-DOWN-009|CFG-MTU-MISMATCH-010)\b",
+    re.IGNORECASE,
+)
+
+_SYNONYM_MAP: dict[str, list[str]] = {
+    "mtu": ["1472", "900", "blackhole", "fragment", "df"],
+    "ping": ["icmp", "packet", "loss", "timeout", "rtt"],
+    "slow": ["latency", "delay", "bufferbloat", "450ms", "jitter"],
+    "dns": ["port 53", "hostname", "resolution", "servfail"],
+    "dhcp": ["lease", "pool", "67", "68", "exhausted"],
+    "route": ["ip_forward", "bgp", "forwarding", "unreachable", "hop"],
+    "port": ["8080", "telecom0", "down", "connection refused", "interface"],
+    "congestion": ["256kbit", "rate", "jitter", "saturation", "queue"],
+}
+
+
+def _tokenize(text: str) -> list[str]:
+    return _TOKEN_RE.findall(text.lower())
+
+
+def _terms_with_bigrams(text: str) -> list[str]:
+    tokens = _tokenize(text)
+    bigrams = [f"{tokens[i]}_{tokens[i + 1]}" for i in range(len(tokens) - 1)]
+    return tokens + bigrams
+
+
+class _PureBM25:
+    """Lightweight BM25Okapi implementation with zero external dependencies."""
+
+    def __init__(self, corpus: list[list[str]], k1: float = 1.5, b: float = 0.75) -> None:
+        self._corpus = corpus
+        self._k1 = k1
+        self._b = b
+        self._n = len(corpus)
+        self._avgdl = sum(len(d) for d in corpus) / max(1, self._n)
+        self._doc_freqs: list[Counter[str]] = [Counter(d) for d in corpus]
+        df: Counter[str] = Counter()
+        for counts in self._doc_freqs:
+            for term in counts:
+                df[term] += 1
+        self._idf = {
+            term: math.log((self._n - freq + 0.5) / (freq + 0.5) + 1.0)
+            for term, freq in df.items()
+        }
+
+    def get_scores(self, query_tokens: list[str]) -> list[float]:
+        scores: list[float] = []
+        for idx, doc_counts in enumerate(self._doc_freqs):
+            dl = len(self._corpus[idx])
+            norm = 1.0 - self._b + self._b * (dl / max(1.0, self._avgdl))
+            total = 0.0
+            for q in query_tokens:
+                tf = doc_counts.get(q, 0)
+                if tf == 0:
+                    continue
+                idf = self._idf.get(q, 0.0)
+                total += idf * ((tf * (self._k1 + 1.0)) / (tf + self._k1 * norm))
+            scores.append(total)
+        return scores
+
+
+class _PureTfidfCosine:
+    """Sublinear TF-IDF unigram+bigram cosine similarity with zero dependencies."""
+
+    def __init__(self, docs: list[str]) -> None:
+        n_docs = len(docs)
+        doc_terms = [_terms_with_bigrams(d) for d in docs]
+        df: Counter[str] = Counter()
+        for terms in doc_terms:
+            for t in set(terms):
+                df[t] += 1
+        self._idf = {t: math.log((1 + n_docs) / (1 + f)) + 1.0 for t, f in df.items()}
+        self._doc_vecs = [self._vectorize(terms) for terms in doc_terms]
+
+    def _vectorize(self, terms: list[str]) -> dict[str, float]:
+        counts = Counter(terms)
+        vec: dict[str, float] = {}
+        norm_sq = 0.0
+        for term, cnt in counts.items():
+            if term not in self._idf:
+                continue
+            w = (1.0 + math.log(cnt)) * self._idf[term]
+            vec[term] = w
+            norm_sq += w * w
+        norm = math.sqrt(norm_sq) or 1.0
+        return {k: v / norm for k, v in vec.items()}
+
+    def similarities(self, query: str) -> list[float]:
+        q_vec = self._vectorize(_terms_with_bigrams(query))
+        if not q_vec:
+            return [0.0] * len(self._doc_vecs)
+        return [
+            sum(q_w * d_vec.get(term, 0.0) for term, q_w in q_vec.items())
+            for d_vec in self._doc_vecs
+        ]
+
+
+@dataclass(frozen=True)
+class KnowledgeChunk:
+    """M3: 3-way structured chunk (header, symptom, remediation, or ticket)."""
+
+    chunk_id: str
+    source_id: str
+    source_type: str  # "manual" or "ticket"
+    chunk_kind: str   # "alarm_header" | "symptom" | "remediation" | "ticket"
+    alarm_code: str
+    vendor: str
+    osi_layer: str
+    title: str
+    text: str
+
+
+class HybridRAGEngine:
+    """Offline-ready Adaptive RAG engine combining BM25, Dense TF-IDF Vectors, and RRF."""
+
+    def __init__(self, kb_dir: Path, abstention_threshold: float = 0.55) -> None:
+        self._kb_dir = kb_dir
+        self._abstention_threshold = abstention_threshold
+        self._manuals: dict[str, dict[str, Any]] = {}
+        self._tickets_by_alarm: dict[str, list[dict[str, Any]]] = {}
+        self._chunks: list[KnowledgeChunk] = []
+        self._load_knowledge_base()
+        self._build_indices()
+
+    def _load_knowledge_base(self) -> None:
+        manuals_path = self._kb_dir / "vendor_manuals.json"
+        tickets_path = self._kb_dir / "past_tickets.json"
+
+        manuals = json.loads(manuals_path.read_text(encoding="utf-8"))
+        tickets = json.loads(tickets_path.read_text(encoding="utf-8"))
+
+        for entry in manuals:
+            code = entry["alarm_code"]
+            self._manuals[code] = entry
+            for kind, field in (
+                ("alarm_header", "alarm_header"),
+                ("symptom", "symptom"),
+                ("remediation", "remediation"),
+            ):
+                self._chunks.append(
+                    KnowledgeChunk(
+                        chunk_id=f"{entry['doc_id']}#{kind}",
+                        source_id=entry["doc_id"],
+                        source_type="manual",
+                        chunk_kind=kind,
+                        alarm_code=code,
+                        vendor=entry["vendor"],
+                        osi_layer=entry["osi_layer"],
+                        title=entry["title"],
+                        text=f"{code} {entry['title']} {entry['vendor']} {entry[field]}",
+                    )
+                )
+
+        for ticket in tickets:
+            code = ticket["alarm_code"]
+            self._tickets_by_alarm.setdefault(code, []).append(ticket)
+            self._chunks.append(
+                KnowledgeChunk(
+                    chunk_id=f"{ticket['ticket_id']}#ticket",
+                    source_id=ticket["ticket_id"],
+                    source_type="ticket",
+                    chunk_kind="ticket",
+                    alarm_code=code,
+                    vendor=ticket["vendor"],
+                    osi_layer=X733_METADATA.get(code, {}).get("osi_layer", "Unknown"),
+                    title=f"Past Ticket {ticket['ticket_id']} ({ticket['node']})",
+                    text=(
+                        f"{ticket['ticket_id']} {code} {ticket['node']} "
+                        f"{ticket['symptom']} {ticket['root_cause']} {ticket['fix_steps']}"
+                    ),
+                )
+            )
+
+    def _build_indices(self) -> None:
+        tokenized = [_tokenize(c.text) for c in self._chunks]
+        texts = [c.text for c in self._chunks]
+        if _HAS_SKLEARN:
+            self._bm25 = BM25Okapi(tokenized)
+            self._vectorizer = TfidfVectorizer(ngram_range=(1, 2), sublinear_tf=True)
+            self._tfidf_matrix = self._vectorizer.fit_transform(texts)
+        else:
+            self._bm25 = _PureBM25(tokenized)
+            self._pure_vec = _PureTfidfCosine(texts)
+
+    def _score_query(self, query: str) -> tuple[list[float], list[float]]:
+        tokens = _tokenize(query)
+        if _HAS_SKLEARN:
+            bm25_scores = self._bm25.get_scores(tokens).tolist() if tokens else [0.0] * len(self._chunks)
+            q_vec = self._vectorizer.transform([query])
+            vec_scores = cosine_similarity(q_vec, self._tfidf_matrix).ravel().tolist()
+            return bm25_scores, vec_scores
+        bm25_scores = self._bm25.get_scores(tokens) if tokens else [0.0] * len(self._chunks)
+        vec_scores = self._pure_vec.similarities(query)
+        return bm25_scores, vec_scores
+
+    def _rewrite_queries(self, query: str, cli_context: str = "") -> list[str]:
+        """M4 + M2: Expand query with technical synonyms and live CLI diagnostic output."""
+        combined = f"{query} {cli_context}".strip()
+        queries = [combined]
+        lower = combined.lower()
+        expansions: list[str] = []
+        for key, words in _SYNONYM_MAP.items():
+            if key in lower:
+                expansions.extend(words)
+        if expansions:
+            queries.append(f"{combined} {' '.join(expansions)}")
+        return queries
+
+    def _hybrid_search_rrf(
+        self, queries: list[str], top_k: int = 5, rrf_k: int = 60
+    ) -> list[tuple[KnowledgeChunk, float]]:
+        """M5: Hybrid BM25 + Vector search fused via Reciprocal Rank Fusion (K=60)."""
+        rrf_scores: dict[int, float] = {}
+        max_sim_by_idx: dict[int, float] = {}
+        base_bm25: list[float] = [0.0] * len(self._chunks)
+
+        for q_idx, q in enumerate(queries):
+            bm25_scores, vec_scores = self._score_query(q)
+            if q_idx == 0:
+                base_bm25 = bm25_scores
+
+            bm25_order = sorted(range(len(bm25_scores)), key=lambda i: bm25_scores[i], reverse=True)
+            vec_order = sorted(range(len(vec_scores)), key=lambda i: vec_scores[i], reverse=True)
+
+            for rank, idx in enumerate(bm25_order[:10], start=1):
+                if bm25_scores[idx] > 0:
+                    rrf_scores[idx] = rrf_scores.get(idx, 0.0) + 1.0 / (rrf_k + rank)
+
+            for rank, idx in enumerate(vec_order[:10], start=1):
+                if vec_scores[idx] > 0.05:
+                    rrf_scores[idx] = rrf_scores.get(idx, 0.0) + 1.0 / (rrf_k + rank)
+                max_sim_by_idx[idx] = max(max_sim_by_idx.get(idx, 0.0), float(vec_scores[idx]))
+
+        ranked = sorted(rrf_scores.items(), key=lambda item: item[1], reverse=True)[:top_k]
+        if not ranked:
+            return []
+
+        results: list[tuple[KnowledgeChunk, float]] = []
+        for idx, rrf_val in ranked:
+            vec_sim = max_sim_by_idx.get(idx, 0.0)
+            bm25_hit = 1.0 if base_bm25[idx] > 0 else 0.0
+            conf = min(0.97, 0.35 * bm25_hit + 0.60 * min(1.0, vec_sim * 1.9) + min(0.20, rrf_val * 4.0))
+            results.append((self._chunks[idx], round(conf, 3)))
+        return results
+
+    def diagnose(
+        self,
+        alarm_code: str | None = None,
+        symptom_query: str = "",
+        cli_context: str = "",
+        source_node: str = "CoreRouter-B (192.168.1.20)",
+    ) -> dict[str, Any]:
+        """M1 + M6 + M8: Adaptive diagnosis returning structured JSON with verified citations."""
+        start_ns = time.perf_counter_ns()
+
+        resolved_code = alarm_code.upper() if alarm_code and alarm_code.upper() in self._manuals else None
+        if not resolved_code and not cli_context.strip():
+            match = _ALARM_RE.search(symptom_query)
+            if match:
+                resolved_code = match.group(1).upper()
+
+        if resolved_code and not cli_context.strip():
+            manual = self._manuals[resolved_code]
+            tickets = self._tickets_by_alarm.get(resolved_code, [])
+            citations = [
+                {
+                    "source_id": manual["doc_id"],
+                    "source_type": "manual",
+                    "vendor": manual["vendor"],
+                    "title": manual["title"],
+                    "excerpt": manual["alarm_header"],
+                }
+            ]
+            for t in tickets[:2]:
+                citations.append(
+                    {
+                        "source_id": t["ticket_id"],
+                        "source_type": "ticket",
+                        "vendor": t["vendor"],
+                        "title": f"Resolved Ticket {t['ticket_id']} ({t['node']})",
+                        "excerpt": f"{t['root_cause']} Fix: {t['fix_steps']}",
+                    }
+                )
+            elapsed_ms = round((time.perf_counter_ns() - start_ns) / 1_000_000, 2)
+            return {
+                "alarm_code": resolved_code,
+                "title": manual["title"],
+                "osi_layer": manual["osi_layer"],
+                "source_node": source_node,
+                "root_cause": tickets[0]["root_cause"] if tickets else manual["alarm_header"],
+                "symptom_summary": manual["symptom"],
+                "fix_steps": _split_steps(manual["remediation"]),
+                "cli_commands": manual["cli_commands"],
+                "auto_heal_available": True,
+                "confidence": 0.96,
+                "abstained": False,
+                "path_used": "FAST_PATH_CATALOG",
+                "latency_ms": elapsed_ms,
+                "citations": citations,
+            }
+
+        base_query = f"{resolved_code or ''} {symptom_query}".strip()
+        queries = self._rewrite_queries(base_query, cli_context)
+        hits = self._hybrid_search_rrf(queries, top_k=5)
+        elapsed_ms = round((time.perf_counter_ns() - start_ns) / 1_000_000, 2)
+
+        if not hits or hits[0][1] < self._abstention_threshold:
+            top_conf = hits[0][1] if hits else 0.0
+            return {
+                "alarm_code": resolved_code or "UNKNOWN-ANOMALY",
+                "title": "Insufficient Confidence — Manual Triage Required",
+                "osi_layer": "Unknown",
+                "source_node": source_node,
+                "root_cause": (
+                    f"RAG confidence ({top_conf:.2f}) is below the {self._abstention_threshold:.2f} safety threshold. "
+                    "Abstaining to avoid suggesting an unverified fix."
+                ),
+                "symptom_summary": symptom_query or "Unclassified symptom",
+                "fix_steps": [
+                    "Run diagnostic CLI commands ('show faults', 'show interface', 'show route', 'show tc') to enrich context.",
+                    "Inspect System 2 (Error Controller) logs/fault_audit.log before manual intervention.",
+                ],
+                "cli_commands": ["show faults", "show interface", "show route", "show tc"],
+                "auto_heal_available": False,
+                "confidence": round(top_conf, 3),
+                "abstained": True,
+                "path_used": "HYBRID_RRF_ABSTAINED",
+                "latency_ms": elapsed_ms,
+                "citations": [],
+            }
+
+        top_chunk, top_conf = hits[0]
+        matched_code = top_chunk.alarm_code
+        manual = self._manuals[matched_code]
+        tickets = self._tickets_by_alarm.get(matched_code, [])
+
+        seen_ids: set[str] = set()
+        citations: list[dict[str, str]] = []
+        for chunk, score in hits:
+            if chunk.source_id in seen_ids:
+                continue
+            seen_ids.add(chunk.source_id)
+            citations.append(
+                {
+                    "source_id": chunk.source_id,
+                    "source_type": chunk.source_type,
+                    "vendor": chunk.vendor,
+                    "title": f"{chunk.title} (score {score:.2f})",
+                    "excerpt": chunk.text[:220],
+                }
+            )
+
+        return {
+            "alarm_code": matched_code,
+            "title": manual["title"],
+            "osi_layer": manual["osi_layer"],
+            "source_node": source_node,
+            "root_cause": tickets[0]["root_cause"] if tickets else manual["alarm_header"],
+            "symptom_summary": manual["symptom"],
+            "fix_steps": _split_steps(manual["remediation"]),
+            "cli_commands": manual["cli_commands"],
+            "auto_heal_available": True,
+            "confidence": round(min(0.95, max(top_conf, 0.72 if resolved_code else top_conf)), 3),
+            "abstained": False,
+            "path_used": "HYBRID_RRF_CLI_ENRICHED" if cli_context.strip() else "HYBRID_RRF",
+            "latency_ms": elapsed_ms,
+            "citations": citations,
+        }
+
+
+def _split_steps(remediation_text: str) -> list[str]:
+    parts = re.split(r"\s*\d+\.\s+", remediation_text.strip())
+    return [p.strip().rstrip(".") + "." for p in parts if p.strip()]
+'@ | Set-Content -Encoding UTF8 src\rag_engine.py
+
+@'
+"""OOP Root-Cause Correlation & Blast-Radius Engine for the 3-laptop chain."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from src.config import X733_METADATA
+
+
+class AlarmCorrelationEngine:
+    """Blindly infers primary root-cause faults on System 2 from live wire & OS state."""
+
+    _DOWNSTREAM_IMPACT_CODES: frozenset[str] = frozenset(
+        {
+            "LINK-DOWN-001",
+            "PKT-DROP-002",
+            "LAT-HIGH-003",
+            "CONG-Q-004",
+            "DNS-TIMEOUT-005",
+            "BGP-ROUTE-FLAP-007",
+            "CFG-MTU-MISMATCH-010",
+        }
+    )
+
+    def __init__(
+        self,
+        controller_label: str = "CoreRouter-B (192.168.1.20)",
+        edge_label: str = "EdgeRouter-D / Tower-402 (192.168.1.30)",
+    ) -> None:
+        self._controller_label = controller_label
+        self._edge_label = edge_label
+
+    @staticmethod
+    def _collect_secondary_alarms(probe: dict[str, Any], edge_health: dict[str, Any] | None) -> list[str]:
+        if edge_health and edge_health.get("edge_alarm") and edge_health["edge_alarm"] != "NONE":
+            return [str(edge_health["edge_alarm"])]
+        if not probe.get("edge_icmp_ok", True):
+            return ["EDGE-UPSTREAM-TIMEOUT"]
+        if (probe.get("edge_loss_pct") or 0) >= 15.0:
+            return ["EDGE-PKT-LOSS"]
+        if (probe.get("edge_rtt_ms") or 0) >= 300.0:
+            return ["EDGE-HIGH-LATENCY"]
+        return []
+
+    @staticmethod
+    def _detect_primary_fault(
+        probe: dict[str, Any],
+        ctrl_health: dict[str, Any] | None,
+    ) -> tuple[str | None, list[str]]:
+        """Diagnose purely from real wire probes and raw OS metrics (never reads active_faults)."""
+        ctrl_reachable = bool(probe.get("ctrl_agent_ok", False))
+        ctrl_icmp = bool(probe.get("ctrl_icmp_ok", False))
+        edge_icmp = bool(probe.get("edge_icmp_ok", False))
+        edge_loss = float(probe.get("edge_loss_pct") or 0.0)
+        edge_rtt = probe.get("edge_rtt_ms")
+        df_1472_ok = bool(probe.get("edge_df_1472_ok", True))
+        ctrl_telecom_ok = bool(probe.get("ctrl_telecom_ok", True))
+        dns_ok = bool(probe.get("dns_ok", True))
+
+        if ctrl_reachable and ctrl_health is not None:
+            tc_qdisc = str(ctrl_health.get("tc_qdisc") or "").lower()
+            wifi_mtu = ctrl_health.get("wifi_mtu")
+
+            if ctrl_health.get("ip_forward") == 0:
+                return "BGP-ROUTE-FLAP-007", ["Hop 1 reachable, kernel net.ipv4.ip_forward=0 on CoreRouter-B"]
+
+            if (wifi_mtu is not None and int(wifi_mtu) < 1500) or (edge_icmp and not df_1472_ok):
+                return "CFG-MTU-MISMATCH-010", [
+                    f"1472B DF probe={'PASS' if df_1472_ok else 'FAIL'} while small pings pass (MTU={wifi_mtu})"
+                ]
+
+            if ctrl_health.get("dummy_state") == "DOWN" or (ctrl_icmp and not ctrl_telecom_ok):
+                return "IF-ADMIN-DOWN-009", ["Virtual interface telecom0 DOWN / TCP port 8080 Connection Refused"]
+
+            if ctrl_health.get("dhcp_pool_free", 50) == 0:
+                return "DHCP-EXHAUST-006", ["DHCP lease pool exhausted (0 free) and UDP 67:68 blocked"]
+
+            if edge_icmp and not dns_ok:
+                return "DNS-TIMEOUT-005", ["DNS UDP port 53 lookup timed out while Layer 3 ICMP pings passed"]
+
+            if ("rate " in tc_qdisc) or (edge_rtt is not None and edge_rtt >= 150.0 and edge_loss >= 5.0):
+                return "CONG-Q-004", [
+                    f"Bandwidth saturation + combined delay ({edge_rtt} ms) & loss ({edge_loss:.1f}%)"
+                ]
+
+            if (edge_rtt is not None and edge_rtt >= 300.0 and edge_loss < 15.0) or (
+                "delay " in tc_qdisc and "loss " not in tc_qdisc and "rate " not in tc_qdisc
+            ):
+                return "LAT-HIGH-003", [f"End-to-end RTT spiked to {edge_rtt} ms (> 300 ms SLA)"]
+
+            if (15.0 <= edge_loss < 99.0) or ("loss " in tc_qdisc and "rate " not in tc_qdisc):
+                return "PKT-DROP-002", [f"Live ICMP packet loss to Edge Target measured at {edge_loss:.1f}%"]
+
+            if ctrl_icmp and not edge_icmp:
+                return "LINK-DOWN-001", ["CoreRouter-B reachable on :9100 while transit traffic to Edge drops 100%"]
+
+            return None, []
+
+        # Fallback if System 2 control agent itself isn't reachable
+        if ctrl_icmp and edge_icmp and not df_1472_ok:
+            return "CFG-MTU-MISMATCH-010", ["Small pings pass while 1472-byte DF probe fails"]
+        if ctrl_icmp and not edge_icmp:
+            return "LINK-DOWN-001", ["Hop 1 reachable, Hop 2 unreachable"]
+        if edge_rtt is not None and edge_rtt >= 150.0 and edge_loss >= 5.0:
+            return "CONG-Q-004", [f"Combined Edge RTT {edge_rtt} ms and loss {edge_loss:.1f}%"]
+        if edge_loss >= 15.0:
+            return "PKT-DROP-002", [f"Edge packet loss {edge_loss:.1f}%"]
+        if edge_rtt is not None and edge_rtt >= 300.0:
+            return "LAT-HIGH-003", [f"Edge RTT {edge_rtt} ms"]
+        return None, []
+
+    def correlate(
+        self,
+        probe: dict[str, Any],
+        ctrl_health: dict[str, Any] | None,
+        edge_health: dict[str, Any] | None,
+    ) -> dict[str, Any]:
+        secondary = self._collect_secondary_alarms(probe, edge_health)
+        primary_code, evidence = self._detect_primary_fault(probe, ctrl_health)
+
+        if not primary_code:
+            return {
+                "healthy": True,
+                "primary_alarm": None,
+                "secondary_alarms": [],
+                "blast_radius_pct": 0,
+                "affected_nodes": [],
+                "source_node": None,
+                "x733": None,
+                "evidence": ["All multi-hop probes healthy"],
+                "remediation_order": [],
+            }
+
+        impacted = [self._controller_label]
+        if secondary or primary_code in self._DOWNSTREAM_IMPACT_CODES:
+            impacted.append(self._edge_label)
+
+        blast_radius = 100 if len(impacted) >= 2 else 50
+        meta = X733_METADATA.get(primary_code, {})
+        return {
+            "healthy": False,
+            "primary_alarm": primary_code,
+            "secondary_alarms": secondary,
+            "blast_radius_pct": blast_radius,
+            "affected_nodes": impacted,
+            "source_node": self._controller_label,
+            "x733": {
+                "alarmCode": primary_code,
+                "eventType": meta.get("eventType", "communicationsAlarm"),
+                "probableCause": meta.get("probableCause", "unknown"),
+                "perceivedSeverity": meta.get("perceivedSeverity", "MAJOR"),
+                "objectInstance": "CoreRouter-B:wlx60156f38356d",
+                "specificProblem": meta.get("name", primary_code),
+            },
+            "evidence": evidence,
+            "remediation_order": [
+                f"1. {self._controller_label} — Primary Root Cause",
+                f"2. {self._edge_label} — Verify Downstream Auto-Recovery",
+            ],
+        }
+
+
+_DEFAULT_CORRELATOR = AlarmCorrelationEngine()
+
+
+def correlate_network_state(
+    probe: dict[str, Any],
+    ctrl_health: dict[str, Any] | None,
+    edge_health: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """Functional wrapper delegating to AlarmCorrelationEngine."""
+    return _DEFAULT_CORRELATOR.correlate(probe, ctrl_health, edge_health)
+'@ | Set-Content -Encoding UTF8 src\correlator.py
+
+@'
+"""SQLite (WAL mode) incident ticket, game score, and Post-Mortem/ITSM exporter."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+
+class NOCDatabase:
+    """Thread-safe SQLite store in WAL mode for tickets and scoreboard metrics."""
+
+    def __init__(self, db_path: Path) -> None:
+        self._db_path = db_path
+        self._db_path.parent.mkdir(parents=True, exist_ok=True)
+        self._init_schema()
+
+    def _connect(self) -> sqlite3.Connection:
+        conn = sqlite3.connect(self._db_path, timeout=10.0, check_same_thread=False)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA journal_mode=WAL;")
+        return conn
+
+    def _init_schema(self) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS tickets (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    ticket_ref TEXT NOT NULL UNIQUE,
+                    alarm_code TEXT NOT NULL,
+                    osi_layer TEXT NOT NULL,
+                    severity TEXT NOT NULL,
+                    source_node TEXT NOT NULL,
+                    blast_radius_pct INTEGER NOT NULL,
+                    status TEXT NOT NULL,
+                    resolution_mode TEXT,
+                    confidence REAL,
+                    opened_at TEXT NOT NULL,
+                    resolved_at TEXT,
+                    mttr_sec REAL,
+                    points_awarded INTEGER DEFAULT 0,
+                    root_cause TEXT,
+                    citations_json TEXT
+                )
+                """
+            )
+            conn.commit()
+
+    def open_or_get_active_ticket(
+        self,
+        alarm_code: str,
+        osi_layer: str,
+        severity: str,
+        source_node: str,
+        blast_radius_pct: int,
+        confidence: float,
+        root_cause: str,
+        citations: list[dict[str, Any]],
+    ) -> dict[str, Any]:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM tickets WHERE status = 'OPEN' AND alarm_code = ? ORDER BY id DESC LIMIT 1",
+                (alarm_code,),
+            ).fetchone()
+            if row is not None:
+                return dict(row)
+
+            now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            count = conn.execute("SELECT COUNT(*) FROM tickets").fetchone()[0] + 1
+            ticket_ref = f"NOC-{1000 + count}"
+            conn.execute(
+                """
+                INSERT INTO tickets (
+                    ticket_ref, alarm_code, osi_layer, severity, source_node,
+                    blast_radius_pct, status, confidence, opened_at, root_cause, citations_json
+                ) VALUES (?, ?, ?, ?, ?, ?, 'OPEN', ?, ?, ?, ?)
+                """,
+                (
+                    ticket_ref,
+                    alarm_code,
+                    osi_layer,
+                    severity,
+                    source_node,
+                    blast_radius_pct,
+                    confidence,
+                    now_iso,
+                    root_cause,
+                    json.dumps(citations),
+                ),
+            )
+            conn.commit()
+            created = conn.execute(
+                "SELECT * FROM tickets WHERE ticket_ref = ?", (ticket_ref,)
+            ).fetchone()
+            return dict(created)
+
+    def resolve_active_tickets(
+        self,
+        alarm_code: str | None = None,
+        resolution_mode: str = "AUTO_SOLVE",
+    ) -> dict[str, Any] | None:
+        now = datetime.now(timezone.utc)
+        now_iso = now.strftime("%Y-%m-%dT%H:%M:%SZ")
+        with self._connect() as conn:
+            if alarm_code:
+                row = conn.execute(
+                    "SELECT * FROM tickets WHERE status = 'OPEN' AND alarm_code = ? ORDER BY id DESC LIMIT 1",
+                    (alarm_code,),
+                ).fetchone()
+            else:
+                row = conn.execute(
+                    "SELECT * FROM tickets WHERE status = 'OPEN' ORDER BY id DESC LIMIT 1"
+                ).fetchone()
+            if row is None:
+                return None
+
+            opened = datetime.strptime(row["opened_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+            mttr = max(0.5, round((now - opened).total_seconds(), 1))
+            base = 250 if resolution_mode == "MANUAL_CLI" else 150
+            speed_bonus = max(20, int(120 - mttr))
+            points = base + speed_bonus
+
+            conn.execute(
+                """
+                UPDATE tickets
+                SET status = 'RESOLVED', resolution_mode = ?, resolved_at = ?,
+                    mttr_sec = ?, points_awarded = ?
+                WHERE id = ?
+                """,
+                (resolution_mode, now_iso, mttr, points, row["id"]),
+            )
+            conn.commit()
+            updated = conn.execute("SELECT * FROM tickets WHERE id = ?", (row["id"],)).fetchone()
+            return dict(updated)
+
+    def get_scoreboard_and_history(self) -> dict[str, Any]:
+        with self._connect() as conn:
+            rows = [
+                dict(r)
+                for r in conn.execute("SELECT * FROM tickets ORDER BY id DESC LIMIT 25").fetchall()
+            ]
+            stats = conn.execute(
+                """
+                SELECT
+                    COUNT(*) AS total_tickets,
+                    SUM(CASE WHEN status = 'RESOLVED' THEN 1 ELSE 0 END) AS resolved_count,
+                    COALESCE(SUM(points_awarded), 0) AS total_score,
+                    COALESCE(AVG(mttr_sec), 0) AS avg_mttr_sec
+                FROM tickets
+                """
+            ).fetchone()
+        return {
+            "total_tickets": stats["total_tickets"] or 0,
+            "resolved_count": stats["resolved_count"] or 0,
+            "total_score": stats["total_score"] or 0,
+            "avg_mttr_sec": round(float(stats["avg_mttr_sec"] or 0.0), 1),
+            "tickets": rows,
+        }
+
+    def export_postmortem_markdown(self, ticket_ref: str | None = None) -> str:
+        with self._connect() as conn:
+            if ticket_ref:
+                row = conn.execute("SELECT * FROM tickets WHERE ticket_ref = ?", (ticket_ref,)).fetchone()
+            else:
+                row = conn.execute("SELECT * FROM tickets ORDER BY id DESC LIMIT 1").fetchone()
+        if row is None:
+            return "# Post-Mortem Report\n\nNo incidents recorded yet.\n"
+
+        t = dict(row)
+        citations = json.loads(t.get("citations_json") or "[]")
+        cite_lines = "\n".join(
+            f"- **{c['source_id']}** ({c['vendor']}): {c['title']}" for c in citations
+        ) or "- None"
+        return (
+            f"# Incident Post-Mortem — {t['ticket_ref']}\n\n"
+            f"- **Alarm Code:** `{t['alarm_code']}` ({t['osi_layer']})\n"
+            f"- **Severity:** {t['severity']}\n"
+            f"- **Source Node:** {t['source_node']}\n"
+            f"- **Blast Radius:** {t['blast_radius_pct']}%\n"
+            f"- **Status:** {t['status']} ({t.get('resolution_mode') or 'PENDING'})\n"
+            f"- **Opened:** {t['opened_at']}\n"
+            f"- **Resolved:** {t.get('resolved_at') or 'OPEN'}\n"
+            f"- **MTTR:** {t.get('mttr_sec') or '--'} sec\n"
+            f"- **Score Awarded:** {t.get('points_awarded') or 0}\n"
+            f"- **RAG Confidence:** {t.get('confidence')}\n\n"
+            f"## Root Cause\n{t.get('root_cause')}\n\n"
+            f"## Grounded RAG Citations\n{cite_lines}\n"
+        )
+
+    def export_itsm_json(self, ticket_ref: str | None = None) -> dict[str, Any]:
+        with self._connect() as conn:
+            if ticket_ref:
+                row = conn.execute("SELECT * FROM tickets WHERE ticket_ref = ?", (ticket_ref,)).fetchone()
+            else:
+                row = conn.execute("SELECT * FROM tickets ORDER BY id DESC LIMIT 1").fetchone()
+        if row is None:
+            return {"status": "empty", "message": "No tickets recorded yet."}
+        t = dict(row)
+        return {
+            "itsm_system": "ServiceNow/Jira-Compatible-Export",
+            "incident_number": t["ticket_ref"],
+            "short_description": f"[{t['alarm_code']}] Fault on {t['source_node']}",
+            "priority": t["severity"],
+            "state": t["status"],
+            "cmdb_ci": t["source_node"],
+            "osi_layer": t["osi_layer"],
+            "blast_radius_percent": t["blast_radius_pct"],
+            "resolution_method": t.get("resolution_mode"),
+            "mttr_seconds": t.get("mttr_sec"),
+            "root_cause": t.get("root_cause"),
+            "opened_at": t["opened_at"],
+            "closed_at": t.get("resolved_at"),
+            "evidence_citations": json.loads(t.get("citations_json") or "[]"),
+        }
+'@ | Set-Content -Encoding UTF8 src\database.py
+
+@'
+"""Fast parallel 2-second multi-layer network poller for System 1 (Brain)."""
+
+from __future__ import annotations
+
+import platform
+import re
+import socket
+import subprocess
+import threading
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
+from typing import Any
+
+import requests
+
+from src.config import BrainSettings, X733_METADATA
+from src.correlator import AlarmCorrelationEngine
+from src.database import NOCDatabase
+from src.rag_engine import HybridRAGEngine
+
+
+class WireProbeRunner:
+    """Executes parallel ICMP, DF-MTU, TCP, UDP-DNS, and HTTP health probes."""
+
+    def __init__(self, settings: BrainSettings) -> None:
+        self._s = settings
+        self._is_win = platform.system().lower().startswith("win")
+        self._session = requests.Session()
+        self._executor = ThreadPoolExecutor(max_workers=6, thread_name_prefix="wire-probe")
+
+    def close(self) -> None:
+        self._executor.shutdown(wait=False)
+        self._session.close()
+
+    @staticmethod
+    def _parse_ping(stdout: str, rc: int) -> tuple[float | None, float]:
+        loss_win = re.search(r"\((\d+(?:\.\d+)?)%\s+loss\)", stdout, re.IGNORECASE)
+        loss_lin = re.search(r"(\d+(?:\.\d+)?)%\s+packet\s+loss", stdout, re.IGNORECASE)
+        if loss_win:
+            loss_pct = float(loss_win.group(1))
+        elif loss_lin:
+            loss_pct = float(loss_lin.group(1))
+        else:
+            loss_pct = 0.0 if rc == 0 else 100.0
+
+        rtt_win = re.search(r"Average\s*=\s*(\d+(?:\.\d+)?)\s*ms", stdout, re.IGNORECASE)
+        rtt_lin = re.search(r"rtt\s+min/avg/max/mdev\s*=\s*[\d.]+/([\d.]+)/", stdout, re.IGNORECASE)
+        if rtt_win:
+            rtt_ms = float(rtt_win.group(1))
+        elif rtt_lin:
+            rtt_ms = float(rtt_lin.group(1))
+        else:
+            rtt_ms = None
+        return rtt_ms, loss_pct
+
+    def _ping_host(self, ip: str) -> tuple[bool, float | None, float]:
+        cmd = ["ping", "-n", "4", "-w", "1200", ip] if self._is_win else ["ping", "-c", "4", "-W", "2", ip]
+        try:
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=8, check=False)
+            rtt, loss = self._parse_ping(proc.stdout or "", proc.returncode)
+            return loss < 100.0, rtt, loss
+        except (OSError, subprocess.SubprocessError):
+            return False, None, 100.0
+
+    def _probe_df_mtu(self, ip: str) -> bool:
+        cmd = (
+            ["ping", "-n", "1", "-f", "-l", "1472", "-w", "800", ip]
+            if self._is_win
+            else ["ping", "-c", "1", "-M", "do", "-s", "1472", "-W", "1", ip]
+        )
+        try:
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=3, check=False)
+            return proc.returncode == 0
+        except (OSError, subprocess.SubprocessError):
+            return False
+
+    @staticmethod
+    def _probe_tcp_port(ip: str, port: int) -> bool:
+        try:
+            with socket.create_connection((ip, port), timeout=1.0):
+                return True
+        except OSError:
+            return False
+
+    @staticmethod
+    def _probe_udp_dns(ip: str, port: int) -> bool:
+        qname = b"\x07tower01\x07telecom\x05local\x00"
+        packet = b"\xaa\xbb\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00" + qname + b"\x00\x01\x00\x01"
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+                sock.settimeout(1.0)
+                sock.sendto(packet, (ip, port))
+                resp, _ = sock.recvfrom(512)
+                return len(resp) >= 12 and resp[:2] == b"\xaa\xbb"
+        except OSError:
+            return False
+
+    def _fetch_json(self, url: str) -> dict[str, Any] | None:
+        try:
+            resp = self._session.get(url, timeout=1.5)
+            return resp.json() if resp.ok else None
+        except requests.RequestException:
+            return None
+
+    def run_all(self) -> tuple[dict[str, Any], dict[str, Any] | None, dict[str, Any] | None]:
+        s = self._s
+        f_ctrl_h = self._executor.submit(self._fetch_json, f"http://{s.CONTROLLER_IP}:{s.CONTROL_PORT}/health")
+        f_edge_h = self._executor.submit(self._fetch_json, f"http://{s.EDGE_IP}:{s.CONTROL_PORT}/health")
+        f_ctrl_p = self._executor.submit(self._ping_host, s.CONTROLLER_IP)
+        f_edge_p = self._executor.submit(self._ping_host, s.EDGE_IP)
+        f_df = self._executor.submit(self._probe_df_mtu, s.EDGE_IP)
+        f_c_tcp = self._executor.submit(self._probe_tcp_port, s.CONTROLLER_IP, s.TELECOM_PORT)
+        f_e_tcp = self._executor.submit(self._probe_tcp_port, s.EDGE_IP, s.TELECOM_PORT)
+
+        ctrl_health = f_ctrl_h.result()
+        edge_health = f_edge_h.result()
+        ctrl_icmp_ok, ctrl_rtt_ms, ctrl_loss_pct = f_ctrl_p.result()
+        edge_icmp_ok, edge_rtt_ms, edge_loss_pct = f_edge_p.result()
+        edge_df_1472_ok = f_df.result() if edge_icmp_ok else False
+        ctrl_telecom_ok = f_c_tcp.result()
+        edge_telecom_ok = f_e_tcp.result()
+
+        dns_ok = True
+        if edge_health and edge_health.get("dns_port_up"):
+            dns_ok = self._probe_udp_dns(s.EDGE_IP, s.DNS_PORT)
+
+        probe = {
+            "ctrl_agent_ok": ctrl_health is not None,
+            "edge_agent_ok": edge_health is not None,
+            "ctrl_icmp_ok": ctrl_icmp_ok,
+            "ctrl_rtt_ms": ctrl_rtt_ms,
+            "ctrl_loss_pct": ctrl_loss_pct,
+            "edge_icmp_ok": edge_icmp_ok,
+            "edge_rtt_ms": edge_rtt_ms,
+            "edge_loss_pct": edge_loss_pct,
+            "edge_df_1472_ok": edge_df_1472_ok,
+            "ctrl_telecom_ok": ctrl_telecom_ok,
+            "edge_telecom_ok": edge_telecom_ok,
+            "dns_ok": dns_ok,
+        }
+        return probe, ctrl_health, edge_health
+
+
+class NetworkPoller:
+    """Continuously polls Controller + Edge Target and drives Correlation + RAG."""
+
+    def __init__(
+        self,
+        settings: BrainSettings,
+        rag: HybridRAGEngine,
+        db: NOCDatabase,
+        correlator: AlarmCorrelationEngine | None = None,
+    ) -> None:
+        self._settings = settings
+        self._rag = rag
+        self._db = db
+        self._correlator = correlator or AlarmCorrelationEngine()
+        self._prober = WireProbeRunner(settings)
+        self._lock = threading.Lock()
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+        self._cli_history_context: str = ""
+        self._healthy_streak: int = 0
+        self._telemetry_history: deque[dict[str, Any]] = deque(maxlen=30)
+        self._snapshot: dict[str, Any] = {
+            "timestamp": None,
+            "probe": {},
+            "controller_health": None,
+            "edge_health": None,
+            "correlation": {"healthy": True, "primary_alarm": None, "secondary_alarms": [], "blast_radius_pct": 0},
+            "rag_diagnosis": None,
+            "active_ticket": None,
+            "history": [],
+        }
+
+    def start(self) -> None:
+        if self._thread is not None and self._thread.is_alive():
+            return
+        self._stop.clear()
+        self._thread = threading.Thread(target=self._run_loop, name="brain-poller", daemon=True)
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+        if self._thread is not None and self._thread.is_alive():
+            self._thread.join(timeout=3.0)
+        self._prober.close()
+
+    def add_cli_context(self, cli_output: str) -> None:
+        with self._lock:
+            self._cli_history_context = f"{self._cli_history_context} {cli_output}".strip()[-600:]
+
+    def clear_cli_context(self) -> None:
+        with self._lock:
+            self._cli_history_context = ""
+
+    def get_snapshot(self) -> dict[str, Any]:
+        with self._lock:
+            return dict(self._snapshot)
+
+    def poll_once(self) -> dict[str, Any]:
+        probe, ctrl_health, edge_health = self._prober.run_all()
+        correlation = self._correlator.correlate(probe, ctrl_health, edge_health)
+        now_iso = datetime.now(timezone.utc).strftime("%H:%M:%S")
+
+        rag_diag: dict[str, Any] | None = None
+        active_ticket: dict[str, Any] | None = None
+
+        if not correlation["healthy"] and correlation["primary_alarm"]:
+            self._healthy_streak = 0
+            code = correlation["primary_alarm"]
+            with self._lock:
+                cli_ctx = self._cli_history_context
+            symptom = "; ".join(correlation.get("evidence", []))
+            rag_diag = self._rag.diagnose(
+                alarm_code=code,
+                symptom_query=symptom,
+                cli_context=cli_ctx,
+                source_node=correlation.get("source_node") or "CoreRouter-B (192.168.1.20)",
+            )
+            meta = X733_METADATA.get(code, {})
+            active_ticket = self._db.open_or_get_active_ticket(
+                alarm_code=code,
+                osi_layer=meta.get("osi_layer", rag_diag["osi_layer"]),
+                severity=meta.get("perceivedSeverity", "MAJOR"),
+                source_node=rag_diag["source_node"],
+                blast_radius_pct=correlation["blast_radius_pct"],
+                confidence=rag_diag["confidence"],
+                root_cause=rag_diag["root_cause"],
+                citations=rag_diag["citations"],
+            )
+        else:
+            self._healthy_streak += 1
+            if self._healthy_streak >= 2:
+                self._db.resolve_active_tickets(resolution_mode="EXTERNAL_RECOVERY")
+                self.clear_cli_context()
+
+        with self._lock:
+            self._telemetry_history.append(
+                {
+                    "time": now_iso,
+                    "ctrl_rtt": probe["ctrl_rtt_ms"] if probe["ctrl_rtt_ms"] is not None else 0,
+                    "edge_rtt": probe["edge_rtt_ms"] if probe["edge_rtt_ms"] is not None else 0,
+                    "edge_loss": probe["edge_loss_pct"],
+                }
+            )
+            self._snapshot = {
+                "timestamp": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "probe": probe,
+                "controller_health": ctrl_health,
+                "edge_health": edge_health,
+                "correlation": correlation,
+                "rag_diagnosis": rag_diag,
+                "active_ticket": active_ticket,
+                "history": list(self._telemetry_history),
+            }
+            return dict(self._snapshot)
+
+    def _run_loop(self) -> None:
+        while not self._stop.is_set():
+            try:
+                self.poll_once()
+            except Exception:
+                pass
+            self._stop.wait(self._settings.POLL_INTERVAL_SEC)
+'@ | Set-Content -Encoding UTF8 src\poller.py
+
+@'
+"""FastAPI Mind Controller & Game Console Backend on port 8000 for System 1 (Brain)."""
+
+from __future__ import annotations
+
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Any
+
+import requests
+from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+from src.config import BrainSettings, load_settings
+from src.database import NOCDatabase
+from src.poller import NetworkPoller
+from src.rag_engine import HybridRAGEngine
+
+
+class CliCommandRequest(BaseModel):
+    command: str
+
+
+class RagSearchRequest(BaseModel):
+    query: str
+    cli_context: str = ""
+
+
+class AutoSolveRequest(BaseModel):
+    alarm_code: str | None = None
+
+
+def create_brain_app(
+    settings: BrainSettings | None = None,
+    enable_poller: bool = True,
+) -> FastAPI:
+    cfg = settings or load_settings()
+    rag = HybridRAGEngine(cfg.KB_DIR, abstention_threshold=cfg.ABSTENTION_THRESHOLD)
+    db = NOCDatabase(cfg.DB_PATH)
+    poller = NetworkPoller(cfg, rag, db)
+    static_dir = cfg.PROJECT_ROOT / "static"
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI):
+        if enable_poller:
+            poller.start()
+        try:
+            yield
+        finally:
+            if enable_poller:
+                poller.stop()
+
+    app = FastAPI(title="Brain NOC Mind Controller & RAG Resolver", version="1.0.0", lifespan=lifespan)
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["*"],
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+    if static_dir.exists():
+        app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
+
+    @app.get("/")
+    def serve_dashboard():
+        index_file = static_dir / "index.html"
+        if index_file.exists():
+            return FileResponse(str(index_file))
+        return {"status": "ok", "message": "Brain NOC Backend Running"}
+
+    @app.get("/api/state")
+    def get_state() -> dict[str, Any]:
+        snap = poller.get_snapshot()
+        snap["scoreboard"] = db.get_scoreboard_and_history()
+        snap["endpoints"] = {
+            "brain_ip": cfg.BRAIN_IP,
+            "controller_ip": cfg.CONTROLLER_IP,
+            "edge_ip": cfg.EDGE_IP,
+        }
+        return snap
+
+    @app.post("/api/poll-now")
+    def trigger_poll_now() -> dict[str, Any]:
+        snap = poller.poll_once()
+        snap["scoreboard"] = db.get_scoreboard_and_history()
+        return snap
+
+    @app.post("/api/rag/query")
+    def query_rag(payload: RagSearchRequest) -> dict[str, Any]:
+        return rag.diagnose(symptom_query=payload.query, cli_context=payload.cli_context)
+
+    @app.post("/api/cli")
+    def run_noc_cli(payload: CliCommandRequest) -> dict[str, Any]:
+        cmd = payload.command.strip()
+        if not cmd:
+            raise HTTPException(status_code=400, detail="Empty command")
+
+        lower = cmd.lower()
+        ctrl_url = f"http://{cfg.CONTROLLER_IP}:{cfg.CONTROL_PORT}"
+        try:
+            resp = requests.post(f"{ctrl_url}/cli", json={"command": cmd}, timeout=6)
+        except requests.RequestException as exc:
+            raise HTTPException(status_code=502, detail=f"Cannot reach System 2 ({ctrl_url}): {exc}") from exc
+
+        if not resp.ok:
+            raise HTTPException(status_code=resp.status_code, detail=resp.text)
+
+        data = resp.json()
+        output = data.get("output", "")
+        # M2: Enrich RAG context with diagnostic CLI output
+        if lower.startswith("show "):
+            poller.add_cli_context(f"{cmd}: {output}")
+
+        # If user manually executed `fix <CODE>` or `reset all`, verify recovery & close ticket
+        resolved_ticket = None
+        verification = None
+        if lower.startswith("fix ") or lower == "reset all":
+            code = cmd[4:].strip().upper() if lower.startswith("fix ") else None
+            resolved_ticket = db.resolve_active_tickets(alarm_code=code, resolution_mode="MANUAL_CLI")
+            verification = poller.poll_once()
+
+        return {
+            "ok": True,
+            "command": cmd,
+            "output": output,
+            "resolved_ticket": resolved_ticket,
+            "verified_healthy": verification["correlation"]["healthy"] if verification else None,
+        }
+
+    @app.post("/api/auto-solve")
+    def auto_solve(payload: AutoSolveRequest) -> dict[str, Any]:
+        snap = poller.get_snapshot()
+        alarm_code = payload.alarm_code or snap["correlation"].get("primary_alarm")
+        if not alarm_code:
+            raise HTTPException(status_code=400, detail="No active fault detected to Auto-Solve.")
+
+        # Enforce M8 Abstention Gate if RAG abstained
+        diag = snap.get("rag_diagnosis") or rag.diagnose(alarm_code=alarm_code)
+        if diag.get("abstained") or not diag.get("auto_heal_available"):
+            raise HTTPException(
+                status_code=409,
+                detail="M8 Safety Gate: RAG confidence below 0.55 threshold; Auto-Solve disabled.",
+            )
+
+        ctrl_url = f"http://{cfg.CONTROLLER_IP}:{cfg.CONTROL_PORT}"
+        try:
+            resp = requests.post(f"{ctrl_url}/heal/{alarm_code}", timeout=8)
+        except requests.RequestException as exc:
+            raise HTTPException(status_code=502, detail=f"Cannot reach System 2 ({ctrl_url}): {exc}") from exc
+
+        if not resp.ok:
+            raise HTTPException(status_code=resp.status_code, detail=resp.text)
+
+        # Resolve ticket and run M8 post-fix live verification probe
+        ticket = db.resolve_active_tickets(alarm_code=alarm_code, resolution_mode="AUTO_SOLVE")
+        verified = poller.poll_once()
+        return {
+            "status": "auto_solved",
+            "alarm_code": alarm_code,
+            "verified_healthy": verified["correlation"]["healthy"],
+            "ticket": ticket,
+            "snapshot": verified,
+        }
+
+    @app.get("/api/export/postmortem")
+    def export_postmortem(ticket_ref: str | None = None):
+        md = db.export_postmortem_markdown(ticket_ref)
+        return PlainTextResponse(
+            md,
+            media_type="text/markdown",
+            headers={"Content-Disposition": "attachment; filename=noc_postmortem.md"},
+        )
+
+    @app.get("/api/export/itsm")
+    def export_itsm(ticket_ref: str | None = None):
+        data = db.export_itsm_json(ticket_ref)
+        return JSONResponse(
+            data,
+            headers={"Content-Disposition": "attachment; filename=noc_itsm_ticket.json"},
+        )
+
+    return app
+
+
+app = create_brain_app()
+'@ | Set-Content -Encoding UTF8 src\server.py
+
+@'
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NOC Brain Explorer — System 1 (AI Resolver)</title>
+  <style>
+    :root {
+      --bg: #eef2f7;
+      --panel: #ffffff;
+      --panel-alt: #f8fafc;
+      --border: #cbd5e1;
+      --text: #0f172a;
+      --muted: #475569;
+      --accent: #1d4ed8;
+      --green: #059669;
+      --red: #dc2626;
+      --amber: #d97706;
+      --term-bg: #0f172a;
+      --term-fg: #a7f3d0;
+      --grid-line: #e2e8f0;
+      --iso-face: #f8fafc;
+      --iso-side: #dbeafe;
+      --iso-stroke: #1e3a8a;
+    }
+    body.dark {
+      --bg: #0b1120;
+      --panel: #111a2e;
+      --panel-alt: #090f1d;
+      --border: #233252;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --green: #10b981;
+      --red: #ef4444;
+      --amber: #f59e0b;
+      --term-bg: #070b14;
+      --term-fg: #a7f3d0;
+      --grid-line: #162238;
+      --iso-face: #131c31;
+      --iso-side: #1e293b;
+      --iso-stroke: #60a5fa;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: "Segoe UI", system-ui, sans-serif; background: var(--bg); color: var(--text); }
+
+    @keyframes march { to { stroke-dashoffset: -22; } }
+    .flow-march { animation: march 0.8s linear infinite; }
+    .flow-paused { animation: none !important; }
+
+    .topbar {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 8px; padding: 8px 14px; background: var(--panel); border-bottom: 1px solid var(--border);
+    }
+    .brand h1 { margin: 0; font-size: clamp(0.95rem, 1.2vw, 1.1rem); }
+    .brand p { margin: 1px 0 0; font-size: 0.74rem; color: var(--muted); }
+    .osi-wrap { display: flex; flex-direction: column; gap: 2px; }
+    .osi-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+    .osi-lbl { font-size: 0.64rem; font-weight: 700; color: var(--muted); letter-spacing: 0.04em; }
+    .osi-name { font-size: 0.66rem; font-weight: 800; color: var(--accent); letter-spacing: 0.05em; }
+    .osi-bar { display: flex; gap: 3px; }
+    .search-box {
+      display: flex; align-items: center; gap: 6px; padding: 3px 8px; border-radius: 6px;
+      border: 1px solid var(--border); background: var(--panel-alt);
+    }
+    .search-box input {
+      border: none; outline: none; background: transparent; color: var(--text);
+      font-size: 0.76rem; width: 150px;
+    }
+    .kbd-badge {
+      font-size: 0.64rem; font-family: monospace; font-weight: 700; color: var(--muted);
+      border: 1px solid var(--border); border-radius: 4px; padding: 1px 5px; background: var(--panel);
+    }
+    .osi-num {
+      width: 22px; height: 22px; border-radius: 4px; display: flex; align-items: center; justify-content: center;
+      font-size: 0.74rem; font-weight: 700; background: var(--panel-alt); border: 1px solid var(--border); color: var(--muted); cursor: pointer;
+    }
+    .osi-num.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+    .osi-num.fault { background: var(--red); color: #fff; border-color: var(--red); }
+
+    .hud { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    .pill {
+      padding: 5px 9px; border-radius: 6px; background: var(--panel-alt);
+      border: 1px solid var(--border); font-size: 0.76rem; font-weight: 700;
+    }
+    .pill.ok { border-color: var(--green); color: var(--green); }
+    .pill.alert { border-color: var(--red); color: #fff; background: var(--red); }
+    .btn {
+      border: 1px solid var(--border); background: var(--panel-alt); color: var(--text);
+      padding: 5px 9px; border-radius: 5px; cursor: pointer; font-weight: 600; font-size: 0.76rem; text-decoration: none;
+    }
+    .btn-solve {
+      background: linear-gradient(135deg, #f59e0b, #dc2626); border: none; color: #fff;
+      font-size: 0.86rem; padding: 9px 12px; width: 100%; margin-top: 6px;
+    }
+    .btn-solve:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    .workspace {
+      display: grid;
+      grid-template-columns: minmax(230px, 270px) minmax(420px, 1fr) minmax(250px, 310px);
+      gap: 8px; padding: 8px; min-height: calc(100vh - 58px);
+    }
+    @media (max-width: 1080px) { .workspace { grid-template-columns: 1fr; height: auto; } }
+
+    .panel {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 9px;
+      padding: 10px; display: flex; flex-direction: column; min-height: 0;
+    }
+    .panel-title {
+      font-size: 0.78rem; font-weight: 800; color: var(--accent);
+      margin: 0 0 6px; display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap;
+    }
+    .tabs { display: flex; gap: 4px; margin-bottom: 6px; }
+    .tab {
+      flex: 1; padding: 4px 6px; font-size: 0.72rem; font-weight: 700; border-radius: 5px;
+      border: 1px solid var(--border); background: var(--panel-alt); color: var(--muted); cursor: pointer;
+    }
+    .tab.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+
+    .alarm-list { overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 5px; max-height: 76vh; }
+    .alarm-card {
+      border: 1px dashed var(--border); border-radius: 6px; padding: 7px; background: var(--panel-alt);
+      cursor: pointer; font-size: 0.78rem;
+    }
+    .alarm-card.active { border-color: var(--red); background: rgba(220,38,38,0.1); }
+    .alarm-card.selected { border-color: var(--accent); background: rgba(29,78,216,0.08); }
+    .step-list { margin: 5px 0 0; padding-left: 16px; font-size: 0.72rem; color: var(--muted); }
+
+    .center-col { display: grid; grid-template-rows: minmax(260px, 1.25fr) minmax(210px, 1fr); gap: 8px; min-height: 0; }
+    .canvas-wrap { position: relative; flex: 1; border: 1px solid var(--border); border-radius: 7px; overflow: hidden; background: var(--panel-alt); }
+    .bottom-split { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 8px; min-height: 0; }
+
+    .table-wrap { overflow: auto; flex: 1; max-height: 220px; }
+    table { width: 100%; border-collapse: collapse; font-family: monospace; font-size: 0.72rem; }
+    th, td { text-align: left; padding: 4px 5px; border-bottom: 1px solid var(--border); }
+    th { background: var(--panel-alt); color: var(--muted); position: sticky; top: 0; }
+
+    .cli-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 5px; }
+    .chip {
+      background: var(--panel-alt); border: 1px solid var(--border); color: var(--accent);
+      padding: 2px 6px; border-radius: 4px; font-family: monospace; font-size: 0.72rem; cursor: pointer;
+    }
+    .cli-row { display: flex; gap: 5px; margin-bottom: 5px; }
+    .cli-row input {
+      flex: 1; min-width: 80px; background: var(--panel-alt); border: 1px solid var(--border); color: var(--text);
+      border-radius: 5px; padding: 5px 7px; font-family: monospace; font-size: 0.76rem;
+    }
+    pre.terminal {
+      flex: 1; min-height: 110px; max-height: 180px; margin: 0; background: var(--term-bg); color: var(--term-fg);
+      border-radius: 6px; padding: 7px; font-size: 0.72rem; overflow-y: auto; white-space: pre-wrap;
+    }
+
+    .right-scroll { overflow-y: auto; flex: 1; font-size: 0.78rem; }
+    .spec-grid { display: grid; grid-template-columns: repeat(2, minmax(90px, 1fr)); gap: 5px; margin: 6px 0; }
+    .spec-box { background: var(--panel-alt); border: 1px dashed var(--border); border-radius: 6px; padding: 5px; }
+    .spec-box .k { font-size: 0.65rem; color: var(--muted); font-weight: 700; }
+    .spec-box .v { font-size: 0.8rem; font-weight: 700; margin-top: 2px; }
+    .cite { background: var(--panel-alt); border-left: 3px solid var(--accent); padding: 5px 7px; border-radius: 4px; margin-bottom: 5px; font-size: 0.74rem; }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <div class="brand">
+      <h1>NOC BRAIN EXPLORER — SYSTEM 1 (AI RESOLVER)</h1>
+      <p>Real-Time Multi-Laptop Poller • Blast-Radius Correlator • Offline Hybrid RAG (M1–M8)</p>
+    </div>
+
+    <div class="osi-wrap">
+      <div class="osi-head">
+        <span class="osi-lbl">OSI LAYER</span>
+        <span id="osiNameLbl" class="osi-name">APPLICATION</span>
+      </div>
+      <div class="osi-bar" id="osiBar">
+        <div class="osi-num" data-l="1" onclick="selectByOsi(1)">1</div>
+        <div class="osi-num" data-l="2" onclick="selectByOsi(2)">2</div>
+        <div class="osi-num" data-l="3" onclick="selectByOsi(3)">3</div>
+        <div class="osi-num" data-l="4" onclick="selectByOsi(4)">4</div>
+        <div class="osi-num" data-l="5" onclick="selectByOsi(5)">5</div>
+        <div class="osi-num" data-l="6" onclick="selectByOsi(6)">6</div>
+        <div class="osi-num active" data-l="7" onclick="selectByOsi(7)">7</div>
+      </div>
+    </div>
+
+    <div class="search-box" title="Focus search (Ctrl+K)">
+      <span style="color:var(--muted);font-size:0.78rem;">🔍</span>
+      <input id="faultSearch" type="text" placeholder="Search alarms..." oninput="renderCatalog()" />
+      <span class="kbd-badge">Ctrl K</span>
+    </div>
+
+    <div class="hud">
+      <div id="statusPill" class="pill ok">NETWORK HEALTHY</div>
+      <div class="pill">MTTR: <span id="mttrTimer">0.0s</span></div>
+      <div class="pill">Score: <span id="scoreVal">0</span></div>
+      <div class="pill">Solved: <span id="resolvedVal">0</span></div>
+      <button id="audioBtn" class="btn" onclick="toggleAudio()">🔊 Alarm ON</button>
+      <button id="themeBtn" class="btn" onclick="toggleTheme()">🌙 Dark</button>
+      <a class="btn" href="/api/export/postmortem" target="_blank">Post-Mortem</a>
+      <a class="btn" href="/api/export/itsm" target="_blank">ITSM</a>
+    </div>
+  </div>
+
+  <div class="workspace">
+    <!-- LEFT SIDEBAR -->
+    <div class="panel">
+      <div class="panel-title"><span>TELECOM PROBES &amp; WORKFLOW</span></div>
+      <div class="tabs">
+        <button class="tab active" onclick="setCat('ALL', this)">ALL (9)</button>
+        <button class="tab" onclick="setCat('L1-L2', this)">L1–L2</button>
+        <button class="tab" onclick="setCat('L3-L4', this)">L3–L4</button>
+        <button class="tab" onclick="setCat('L7', this)">L7</button>
+      </div>
+      <div class="alarm-list" id="alarmList"></div>
+    </div>
+
+    <!-- CENTER -->
+    <div class="center-col">
+      <div class="panel">
+        <div class="panel-title">
+          <div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap;">
+            <button id="btnNet" class="tab active" style="padding:4px 12px;" onclick="setCanvasMode('NETWORK')">NETWORK</button>
+            <button id="btnSeq" class="tab" style="padding:4px 12px;" onclick="setCanvasMode('SEQUENCE')">SEQUENCE</button>
+            <button class="btn" style="padding:3px 8px;" onclick="zoomBy(1/1.15)">−</button>
+            <button id="zoomLbl" class="btn" style="padding:3px 8px;" onclick="resetZoom()">100%</button>
+            <button class="btn" style="padding:3px 8px;" onclick="zoomBy(1.15)">+</button>
+            <button class="btn" style="padding:3px 8px;" onclick="resetZoom()">Fit</button>
+          </div>
+          <span style="font-size:0.74rem;color:var(--muted);" id="lastUpdated">Polling every 2s...</span>
+        </div>
+
+        <div id="canvasWrap" class="canvas-wrap" style="cursor:grab;">
+          <svg id="netSvg" viewBox="0 0 860 250" width="100%" height="100%">
+            <defs>
+              <pattern id="isoGrid" width="44" height="22" patternUnits="userSpaceOnUse">
+                <path d="M 22 0 L 44 11 L 22 22 L 0 11 Z" fill="none" stroke="var(--grid-line)" stroke-width="0.9"/>
+              </pattern>
+              <marker id="arrOk" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
+                <polygon points="0,0.5 6,3 0,5.5" fill="#059669"/>
+              </marker>
+              <marker id="arrWarn" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
+                <polygon points="0,0.5 6,3 0,5.5" fill="#d97706"/>
+              </marker>
+              <marker id="arrErr" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
+                <polygon points="0,0.5 6,3 0,5.5" fill="#dc2626"/>
+              </marker>
+              <marker id="arrOob" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
+                <polygon points="0,0.5 6,3 0,5.5" fill="#0284c7"/>
+              </marker>
+            </defs>
+            <rect width="860" height="250" fill="var(--panel)"/>
+            <rect width="860" height="250" fill="url(#isoGrid)"/>
+            <g id="netViewport">
+              <!-- Parallel Bidirectional Marching Dashed Arrows (- - - - -) -->
+              <line id="link12" class="flow-march" x1="202" y1="154" x2="386" y2="117" stroke="#059669" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#arrOk)"/>
+              <line id="link12Rev" class="flow-march" x1="389" y1="130" x2="205" y2="167" stroke="#059669" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#arrOk)"/>
+
+              <line id="link23" class="flow-march" x1="472" y1="100" x2="660" y2="62" stroke="#059669" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#arrOk)"/>
+              <line id="link23Rev" class="flow-march" x1="663" y1="75" x2="475" y2="113" stroke="#059669" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#arrOk)"/>
+
+              <path class="flow-march" d="M 155 110 Q 285 32 424 72" fill="none" stroke="#0284c7" stroke-width="1.5" stroke-dasharray="4 4" marker-end="url(#arrOob)"/>
+              <text x="285" y="42" fill="#0284c7" font-size="9.5" font-family="monospace" font-weight="bold" text-anchor="middle">OOB Auto-Solve (:9100)</text>
+
+              <circle id="pkt12" cx="250" cy="144" r="4.2" fill="#1d4ed8"/>
+              <circle id="pkt12Rev" cx="335" cy="141" r="4" fill="#059669"/>
+              <circle id="pkt23" cx="530" cy="88" r="4.2" fill="#059669"/>
+              <circle id="pkt23Rev" cx="595" cy="88" r="4" fill="#059669"/>
+              <line id="dropBarrier" x1="564" y1="68" x2="572" y2="104" stroke="#dc2626" stroke-width="4" visibility="hidden"/>
+
+              <!-- Node 1: Laptop 1 (Brain NOC) Isometric Blueprint Laptop — Open on Grid -->
+              <g transform="translate(155,162)">
+                <polygon points="-34,6 6,-14 38,2 -2,22" fill="var(--iso-face)" stroke="var(--iso-stroke)" stroke-width="1.8" stroke-linejoin="round"/>
+                <polygon points="-34,6 -2,22 -2,26 -34,10" fill="var(--iso-side)" stroke="var(--iso-stroke)" stroke-width="1.5" stroke-linejoin="round"/>
+                <polygon points="-2,22 38,2 38,6 -2,26" fill="var(--iso-side)" stroke="var(--iso-stroke)" stroke-width="1.5" stroke-linejoin="round"/>
+                <polygon points="-21,6 2,-5 19,3 -4,14" fill="none" stroke="var(--iso-stroke)" stroke-width="0.9" opacity="0.7"/>
+                <polygon points="0,12 10,7 17,11 7,16" fill="var(--iso-side)" stroke="var(--iso-stroke)" stroke-width="0.9"/>
+                <polygon points="-30,4 -30,-30 10,-49 10,-15" fill="var(--iso-face)" stroke="var(--iso-stroke)" stroke-width="1.8" stroke-linejoin="round"/>
+                <polygon points="-26,0 -26,-25 6,-41 6,-16" fill="var(--iso-side)" stroke="var(--iso-stroke)" stroke-width="1.1"/>
+                <line x1="-22" y1="-21" x2="1" y2="-33" stroke="var(--iso-stroke)" stroke-width="1.4" opacity="0.8"/>
+                <line x1="-22" y1="-15" x2="-3" y2="-25" stroke="var(--iso-stroke)" stroke-width="1.2" opacity="0.6"/>
+                <line x1="-22" y1="-9" x2="2" y2="-21" stroke="var(--iso-stroke)" stroke-width="1.2" opacity="0.6"/>
+              </g>
+              <text x="155" y="203" fill="var(--text)" font-size="11" font-weight="bold" text-anchor="middle">Laptop 1: Brain NOC</text>
+              <text id="ip1Label" x="155" y="216" fill="var(--muted)" font-size="9.5" font-family="monospace" text-anchor="middle">192.168.1.10 • ACTIVE</text>
+
+              <!-- Node 2: Laptop 2 (Controller / CoreRouter-B) Isometric Blueprint Router — Open on Grid -->
+              <g transform="translate(430,114)">
+                <polygon id="node2Top" points="-36,-6 0,-24 36,-6 0,12" fill="var(--iso-face)" stroke="#059669" stroke-width="1.9" stroke-linejoin="round"/>
+                <polygon id="node2Left" points="-36,-6 0,12 0,28 -36,10" fill="var(--iso-side)" stroke="#059669" stroke-width="1.8" stroke-linejoin="round"/>
+                <polygon id="node2Right" points="0,12 36,-6 36,10 0,28" fill="var(--iso-face)" stroke="#059669" stroke-width="1.8" stroke-linejoin="round"/>
+                <line x1="-18" y1="-6" x2="4" y2="5" stroke="var(--iso-stroke)" stroke-width="2" opacity="0.7"/>
+                <rect x="-26" y="4" width="6" height="5" fill="none" stroke="var(--iso-stroke)" stroke-width="1"/>
+                <circle cx="-12" cy="14" r="3.2" fill="none" stroke="var(--iso-stroke)" stroke-width="1.1"/>
+                <polygon points="8,14 29,4 29,9 8,19" fill="var(--iso-side)" stroke="var(--iso-stroke)" stroke-width="1"/>
+                <line x1="18" y1="-14" x2="18" y2="-40" stroke="#059669" stroke-width="2.4" stroke-linecap="round"/>
+                <circle cx="18" cy="-42" r="3.2" fill="var(--iso-face)" stroke="#059669" stroke-width="1.8"/>
+              </g>
+              <text x="430" y="158" fill="var(--text)" font-size="11" font-weight="bold" text-anchor="middle">Laptop 2: Controller</text>
+              <text id="ip2Label" x="430" y="171" fill="var(--muted)" font-size="9.5" font-family="monospace" text-anchor="middle">192.168.1.20 • HEALTHY</text>
+
+              <!-- Node 3: Laptop 3 (Edge Tower) Isometric Blueprint Server Tower — Open on Grid -->
+              <g transform="translate(705,66)">
+                <polygon id="node3Top" points="-28,-22 4,-38 32,-24 0,-8" fill="var(--iso-face)" stroke="#059669" stroke-width="1.9" stroke-linejoin="round"/>
+                <polygon id="node3Left" points="-28,-22 0,-8 0,28 -28,14" fill="var(--iso-side)" stroke="#059669" stroke-width="1.8" stroke-linejoin="round"/>
+                <polygon id="node3Right" points="0,-8 32,-24 32,12 0,28" fill="var(--iso-face)" stroke="#059669" stroke-width="1.8" stroke-linejoin="round"/>
+                <line x1="-22" y1="-10" x2="-5" y2="-2" stroke="var(--iso-stroke)" stroke-width="1.4" opacity="0.8"/>
+                <line x1="-22" y1="-2" x2="-5" y2="6" stroke="var(--iso-stroke)" stroke-width="1.4" opacity="0.8"/>
+                <line x1="-22" y1="6" x2="-5" y2="14" stroke="var(--iso-stroke)" stroke-width="1.4" opacity="0.8"/>
+                <polygon points="7,-4 25,-13 25,-5 7,4" fill="var(--iso-side)" stroke="var(--iso-stroke)" stroke-width="1"/>
+                <circle cx="20" cy="10" r="2" fill="#059669"/>
+              </g>
+              <text x="705" y="110" fill="var(--text)" font-size="11" font-weight="bold" text-anchor="middle">Laptop 3: Edge Tower</text>
+              <text id="ip3Label" x="705" y="123" fill="var(--muted)" font-size="9.5" font-family="monospace" text-anchor="middle">192.168.1.30 • HEALTHY</text>
+            </g>
+          </svg>
+
+          <!-- SEQUENCE SVG -->
+          <svg id="seqSvg" viewBox="0 0 860 250" width="100%" height="100%" style="display:none;">
+            <rect width="860" height="250" fill="var(--panel-alt)"/>
+            <g id="seqViewport">
+              <rect x="95" y="14" width="145" height="26" rx="5" fill="var(--panel)" stroke="#1d4ed8" stroke-width="1.5"/>
+              <text x="167" y="31" fill="var(--text)" font-size="11" font-weight="bold" text-anchor="middle">Brain (.10)</text>
+              <line x1="167" y1="42" x2="167" y2="236" stroke="var(--border)" stroke-dasharray="5 4"/>
+
+              <rect x="357" y="14" width="145" height="26" rx="5" fill="var(--panel)" stroke="#059669" stroke-width="1.5"/>
+              <text x="429" y="31" fill="var(--text)" font-size="11" font-weight="bold" text-anchor="middle">Controller (.20)</text>
+              <line x1="429" y1="42" x2="429" y2="236" stroke="var(--border)" stroke-dasharray="5 4"/>
+
+              <rect x="620" y="14" width="145" height="26" rx="5" fill="var(--panel)" stroke="#059669" stroke-width="1.5"/>
+              <text x="692" y="31" fill="var(--text)" font-size="11" font-weight="bold" text-anchor="middle">Edge Tower (.30)</text>
+              <line x1="692" y1="42" x2="692" y2="236" stroke="var(--border)" stroke-dasharray="5 4"/>
+
+              <line class="flow-march" x1="167" y1="78" x2="429" y2="78" stroke="#0284c7" stroke-width="2" stroke-dasharray="6 4"/>
+              <text x="298" y="70" fill="var(--text)" font-size="10.5" font-family="monospace" text-anchor="middle">GET /health (:9100) [OOB]</text>
+
+              <line id="seqProbeLine" class="flow-march" x1="167" y1="126" x2="692" y2="126" stroke="#059669" stroke-width="2" stroke-dasharray="6 4"/>
+              <text x="429" y="118" fill="var(--text)" font-size="10.5" font-family="monospace" text-anchor="middle">ICMP / DF-1472 / TCP 8080 / DNS 53 Probes</text>
+
+              <line id="seqReplyLine" class="flow-march" x1="692" y1="172" x2="167" y2="172" stroke="#059669" stroke-width="2" stroke-dasharray="6 4"/>
+              <text id="seqReplyTxt" x="429" y="164" fill="var(--text)" font-size="10.5" font-family="monospace" text-anchor="middle">Healthy Ack / Edge Telemetry</text>
+
+              <line class="flow-march" x1="167" y1="216" x2="429" y2="216" stroke="#7c3aed" stroke-width="2" stroke-dasharray="6 4"/>
+              <text x="298" y="208" fill="var(--text)" font-size="10.5" font-family="monospace" text-anchor="middle">POST /heal/{code} (Auto-Solve + Verify)</text>
+            </g>
+          </svg>
+        </div>
+      </div>
+
+      <!-- BOTTOM SPLIT -->
+      <div class="bottom-split">
+        <div class="panel">
+          <div class="panel-title">
+            <span>PACKET FLOW  ● PROBE  ● FAULT</span>
+            <div style="display:flex;gap:4px;">
+              <button id="playBtn" class="btn" onclick="togglePlay()">⏸ PAUSE</button>
+              <button class="btn" onclick="clearPackets()">↺</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>NO.</th><th>TIME</th><th>SRC</th><th>DST</th><th>PROTO</th><th>INFO</th></tr></thead>
+              <tbody id="pktRows"><tr><td colspan="6" style="color:var(--muted);">Waiting for probe frames...</td></tr></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-title"><span>NOC CLI TERMINAL &amp; MANUAL RAG</span></div>
+          <div class="cli-chips">
+            <button class="chip" onclick="sendCli('show faults')">show faults</button>
+            <button class="chip" onclick="sendCli('show interface')">show interface</button>
+            <button class="chip" onclick="sendCli('show mtu')">show mtu</button>
+            <button class="chip" onclick="sendCli('show route')">show route</button>
+            <button class="chip" onclick="sendCli('show tc')">show tc</button>
+            <button class="chip" onclick="sendCli('reset all')">reset all</button>
+          </div>
+          <div class="cli-row">
+            <input id="cliInput" type="text" placeholder="CLI (fix CODE) or RAG symptom..." onkeydown="if(event.key==='Enter')sendCli()" />
+            <button class="btn" onclick="sendCli()">CLI</button>
+            <button class="btn" onclick="queryRag()">RAG</button>
+          </div>
+          <pre id="cliOutput" class="terminal">NOC Terminal ready. Run CLI commands on System 2 or query Hybrid RAG...</pre>
+        </div>
+      </div>
+    </div>
+
+    <!-- RIGHT INSPECTOR -->
+    <div class="panel">
+      <div class="panel-title"><span>AI RESOLVER OVERVIEW</span></div>
+      <div class="right-scroll">
+        <div class="spec-grid">
+          <div class="spec-box"><div class="k">Controller RTT</div><div class="v" id="mCtrlRtt">--</div></div>
+          <div class="spec-box"><div class="k">Edge RTT</div><div class="v" id="mEdgeRtt">--</div></div>
+          <div class="spec-box"><div class="k">Edge Loss</div><div class="v" id="mEdgeLoss">--</div></div>
+          <div class="spec-box"><div class="k">1472B DF MTU</div><div class="v" id="mMtu">--</div></div>
+          <div class="spec-box"><div class="k">TCP 8080 / DNS</div><div class="v" id="mTcpDns">--</div></div>
+          <div class="spec-box"><div class="k">Blast Radius</div><div class="v" id="mBlast">0%</div></div>
+        </div>
+        <button id="autoSolveBtn" class="btn btn-solve" disabled onclick="triggerAutoSolve()">⚡ Auto-Solve Error</button>
+        <div id="incidentPanel" style="margin-top:8px;">
+          <p style="color:var(--muted);">All multi-hop probes green. Click any alarm on the left to inspect its RAG playbook, or inject a fault on System 2.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const CATALOG = [
+      {code:"LINK-DOWN-001", name:"Link Failure", osi:1, cat:"L1-L2"},
+      {code:"PKT-DROP-002", name:"Packet Loss (35%)", osi:2, cat:"L1-L2"},
+      {code:"LAT-HIGH-003", name:"High Latency (450ms)", osi:4, cat:"L3-L4"},
+      {code:"CONG-Q-004", name:"Congestion (256kbit)", osi:3, cat:"L3-L4"},
+      {code:"DNS-TIMEOUT-005", name:"DNS Timeout (53)", osi:7, cat:"L7"},
+      {code:"DHCP-EXHAUST-006", name:"DHCP Exhaust (67/68)", osi:7, cat:"L7"},
+      {code:"BGP-ROUTE-FLAP-007", name:"Route Flap (ip_fwd=0)", osi:3, cat:"L3-L4"},
+      {code:"IF-ADMIN-DOWN-009", name:"Admin Down (telecom0)", osi:1, cat:"L1-L2"},
+      {code:"CFG-MTU-MISMATCH-010", name:"MTU Mismatch (900)", osi:2, cat:"L1-L2"}
+    ];
+    let catFilter = 'ALL';
+    let selectedPreview = null;
+    let audioEnabled = true;
+    let lastBeepTime = 0;
+    let faultStartMs = null;
+    let currentAlarm = null;
+    let animPhase = 0;
+    let animHealthy = true;
+    let playing = true;
+    let pktSeq = 0;
+    const pktFeed = [];
+
+    function setCat(c, btn) {
+      catFilter = c;
+      document.querySelectorAll('.panel .tabs .tab').forEach(el => el.classList.remove('active'));
+      if (btn) btn.classList.add('active');
+      renderCatalog();
+    }
+
+    function selectByOsi(n) {
+      const match = CATALOG.find(x => x.osi === n);
+      if (match) inspectAlarm(match.code);
+    }
+
+    async function inspectAlarm(code) {
+      if (selectedPreview === code) {
+        selectedPreview = null;
+        renderCatalog();
+        if (!currentAlarm) {
+          document.getElementById('incidentPanel').innerHTML = `<p style="color:var(--muted);">All multi-hop probes green. Click any alarm on the left to inspect its RAG playbook, or inject a fault on System 2.</p>`;
+        }
+        return;
+      }
+      selectedPreview = code;
+      renderCatalog();
+      if (currentAlarm) return;
+      const res = await fetch('/api/rag/query', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({query: code}) });
+      const rag = await res.json();
+      renderRagPanel(rag, true);
+    }
+
+    function renderCatalog() {
+      const box = document.getElementById('alarmList');
+      const q = (document.getElementById('faultSearch')?.value || '').trim().toLowerCase();
+      const items = CATALOG.filter(x =>
+        (catFilter === 'ALL' || x.cat === catFilter) &&
+        (!q || x.code.toLowerCase().includes(q) || x.name.toLowerCase().includes(q) || (`l${x.osi}`).includes(q))
+      );
+      box.innerHTML = items.map(x => {
+        const isAct = currentAlarm === x.code;
+        const isSel = selectedPreview === x.code;
+        const chevron = (isAct || isSel) ? '▾' : '▸';
+        return `<div class="alarm-card ${isAct ? 'active' : (isSel ? 'selected' : '')}" onclick="inspectAlarm('${x.code}')">
+          <div><strong>${chevron} ${isAct ? '🔴 ' : '🟢 '}${x.name}</strong></div>
+          <div style="font-size:0.7rem;color:var(--muted);">${x.code} • OSI L${x.osi}</div>
+          ${(isAct || isSel) ? `<ol class="step-list"><li>Wire probe detects symptom</li><li>Correlates primary root on .20</li><li>RAG retrieves verified fix</li></ol>` : ''}
+        </div>`;
+      }).join('');
+    }
+    renderCatalog();
+
+    function setCanvasMode(mode) {
+      document.getElementById('netSvg').style.display = mode === 'NETWORK' ? 'block' : 'none';
+      document.getElementById('seqSvg').style.display = mode === 'SEQUENCE' ? 'block' : 'none';
+      document.getElementById('btnNet').classList.toggle('active', mode === 'NETWORK');
+      document.getElementById('btnSeq').classList.toggle('active', mode === 'SEQUENCE');
+    }
+
+    function toggleTheme() {
+      document.body.classList.toggle('dark');
+      document.getElementById('themeBtn').textContent = document.body.classList.contains('dark') ? '☀ Light' : '🌙 Dark';
+    }
+
+    function toggleAudio() {
+      audioEnabled = !audioEnabled;
+      document.getElementById('audioBtn').textContent = audioEnabled ? '🔊 Alarm ON' : '🔇 Muted';
+    }
+
+    function togglePlay() {
+      playing = !playing;
+      document.getElementById('playBtn').textContent = playing ? '⏸ PAUSE' : '▶ PLAY';
+      document.querySelectorAll('.flow-march').forEach(el => el.classList.toggle('flow-paused', !playing));
+    }
+
+    function clearPackets() {
+      pktFeed.length = 0; pktSeq = 0;
+      document.getElementById('pktRows').innerHTML = '<tr><td colspan="6" style="color:var(--muted);">Cleared.</td></tr>';
+    }
+
+    function playDualToneAlarm() {
+      if (!audioEnabled) return;
+      const now = Date.now();
+      if (now - lastBeepTime < 6000) return;
+      lastBeepTime = now;
+      try {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        [880, 660].forEach((freq, idx) => {
+          const osc = ctx.createOscillator(), gain = ctx.createGain();
+          osc.frequency.value = freq; gain.gain.value = 0.04;
+          osc.connect(gain); gain.connect(ctx.destination);
+          const s = ctx.currentTime + idx * 0.16;
+          osc.start(s); osc.stop(s + 0.14);
+        });
+      } catch (_) {}
+    }
+
+    function animatePackets() {
+      if (playing) {
+        animPhase = (animPhase + (animHealthy ? 0.015 : 0.005)) % 1;
+        document.getElementById('pkt12').setAttribute('cx', String(202 + animPhase * 184));
+        document.getElementById('pkt12').setAttribute('cy', String(154 - animPhase * 37));
+        document.getElementById('pkt12Rev').setAttribute('cx', String(389 - animPhase * 184));
+        document.getElementById('pkt12Rev').setAttribute('cy', String(130 + animPhase * 37));
+        document.getElementById('pkt23').setAttribute('cx', String(472 + animPhase * 188));
+        document.getElementById('pkt23').setAttribute('cy', String(100 - animPhase * 38));
+        document.getElementById('pkt23Rev').setAttribute('cx', String(663 - animPhase * 188));
+        document.getElementById('pkt23Rev').setAttribute('cy', String(75 + animPhase * 38));
+      }
+      if (faultStartMs !== null) {
+        document.getElementById('mttrTimer').textContent = ((Date.now() - faultStartMs) / 1000).toFixed(1) + 's';
+      }
+      requestAnimationFrame(animatePackets);
+    }
+    requestAnimationFrame(animatePackets);
+
+    window.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        const s = document.getElementById('faultSearch');
+        if (s) { s.focus(); s.select(); }
+      }
+    });
+
+    // Figma-style free pan & zoom on SVG canvas
+    let svgZoom = 1, svgPanX = 0, svgPanY = 0, dragging = false, dragX = 0, dragY = 0;
+    function applySvgTransform() {
+      const t = `translate(${430 + svgPanX}, ${125 + svgPanY}) scale(${svgZoom}) translate(-430, -125)`;
+      document.getElementById('netViewport').setAttribute('transform', t);
+      document.getElementById('seqViewport').setAttribute('transform', t);
+      document.getElementById('zoomLbl').textContent = `${Math.round(svgZoom * 100)}%`;
+    }
+    function zoomBy(factor) {
+      svgZoom = Math.max(0.4, Math.min(2.8, svgZoom * factor));
+      applySvgTransform();
+    }
+    function resetZoom() {
+      svgZoom = 1; svgPanX = 0; svgPanY = 0;
+      applySvgTransform();
+    }
+    const cw = document.getElementById('canvasWrap');
+    cw.addEventListener('wheel', (e) => { e.preventDefault(); zoomBy(e.deltaY < 0 ? 1.12 : 1 / 1.12); }, { passive: false });
+    cw.addEventListener('pointerdown', (e) => { dragging = true; dragX = e.clientX; dragY = e.clientY; cw.style.cursor = 'grabbing'; });
+    window.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      svgPanX += (e.clientX - dragX); svgPanY += (e.clientY - dragY);
+      dragX = e.clientX; dragY = e.clientY;
+      applySvgTransform();
+    });
+    window.addEventListener('pointerup', () => { dragging = false; cw.style.cursor = 'grab'; });
+
+    function pushPacket(src, dst, proto, info) {
+      if (!playing) return;
+      pktSeq += 1;
+      const t = new Date().toTimeString().slice(0, 8);
+      pktFeed.unshift({ no: pktSeq, t, src, dst, proto, info });
+      if (pktFeed.length > 25) pktFeed.pop();
+      document.getElementById('pktRows').innerHTML = pktFeed.map(r =>
+        `<tr><td>${r.no}</td><td>${r.t}</td><td>${r.src}</td><td>${r.dst}</td><td>${r.proto}</td><td>${r.info}</td></tr>`
+      ).join('');
+    }
+
+    function renderRagPanel(rag, previewOnly) {
+      const steps = (rag.fix_steps || []).map(s => `<li>${s}</li>`).join('');
+      const cites = (rag.citations || []).map(c => `<div class="cite"><strong>${c.source_id}</strong> (${c.vendor})<br>${c.title}</div>`).join('');
+      document.getElementById('incidentPanel').innerHTML = `
+        <div><strong>${rag.alarm_code}</strong> — ${rag.title} ${previewOnly ? '<span style="color:var(--accent);">(Preview)</span>' : ''}</div>
+        <div style="font-size:0.72rem;color:var(--muted);margin:3px 0;">Source: ${rag.source_node} | RAG: ${rag.path_used} (${(rag.confidence * 100).toFixed(0)}%)</div>
+        <div style="margin:5px 0;"><strong>Root Cause:</strong> ${rag.root_cause}</div>
+        <ol style="padding-left:18px;margin:5px 0;">${steps}</ol>
+        <div style="margin:5px 0;"><strong>Manual CLI:</strong> <code>${(rag.cli_commands || []).join(' | ')}</code></div>
+        ${cites}
+      `;
+    }
+
+    async function fetchState() {
+      try {
+        const res = await fetch('/api/state');
+        renderState(await res.json());
+      } catch (_) {}
+    }
+
+    function renderState(data) {
+      const corr = data.correlation || { healthy: true };
+      const probe = data.probe || {};
+      const ctrl = data.controller_health || {};
+      const rag = data.rag_diagnosis;
+      const sb = data.scoreboard || {};
+      const ep = data.endpoints || {};
+
+      document.getElementById('lastUpdated').textContent = `Updated: ${data.timestamp || '--'}`;
+      document.getElementById('scoreVal').textContent = sb.total_score ?? 0;
+      document.getElementById('resolvedVal').textContent = sb.resolved_count ?? 0;
+
+      animHealthy = Boolean(corr.healthy);
+      const pill = document.getElementById('statusPill');
+      if (corr.healthy) {
+        pill.className = 'pill ok'; pill.textContent = 'NETWORK HEALTHY';
+        faultStartMs = null; currentAlarm = null;
+        document.getElementById('mttrTimer').textContent = '0.0s';
+      } else {
+        pill.className = 'pill alert'; pill.textContent = `OUTAGE: ${corr.primary_alarm}`;
+        if (currentAlarm !== corr.primary_alarm) {
+          currentAlarm = corr.primary_alarm;
+          faultStartMs = Date.now();
+          playDualToneAlarm();
+          pushPacket(ep.controller_ip || '.20', ep.edge_ip || '.30', 'ALARM', corr.primary_alarm);
+        }
+      }
+      renderCatalog();
+
+      document.getElementById('ip1Label').textContent = `${ep.brain_ip || '192.168.1.10'} • ACTIVE`;
+      document.getElementById('ip2Label').textContent = `${ep.controller_ip || '192.168.1.20'} • ${corr.healthy ? 'HEALTHY' : 'ERR: ' + corr.primary_alarm}`;
+      document.getElementById('ip3Label').textContent = `${ep.edge_ip || '192.168.1.30'} • ${corr.healthy ? 'HEALTHY' : 'CASCADE'}`;
+
+      const OSI_NAMES = {1:'PHYSICAL', 2:'DATA LINK', 3:'NETWORK', 4:'TRANSPORT', 5:'SESSION', 6:'PRESENTATION', 7:'APPLICATION'};
+      const activeCat = CATALOG.find(c => c.code === (currentAlarm || selectedPreview));
+      const osiTarget = activeCat ? activeCat.osi : 7;
+      document.getElementById('osiNameLbl').textContent = OSI_NAMES[osiTarget] || 'APPLICATION';
+      document.querySelectorAll('#osiBar .osi-num').forEach(el => {
+        el.classList.remove('active', 'fault');
+        if (Number(el.dataset.l) === osiTarget) el.classList.add(corr.healthy ? 'active' : 'fault');
+      });
+
+      const l12 = probe.ctrl_icmp_ok ? '#059669' : '#dc2626';
+      const l23 = corr.healthy ? '#059669' : (probe.edge_icmp_ok ? '#d97706' : '#dc2626');
+      const m12 = probe.ctrl_icmp_ok ? 'url(#arrOk)' : 'url(#arrErr)';
+      const m23 = corr.healthy ? 'url(#arrOk)' : (probe.edge_icmp_ok ? 'url(#arrWarn)' : 'url(#arrErr)');
+      ['link12', 'link12Rev'].forEach(id => {
+        const el = document.getElementById(id);
+        el.setAttribute('stroke', l12);
+        el.setAttribute('marker-end', m12);
+      });
+      ['link23', 'link23Rev'].forEach(id => {
+        const el = document.getElementById(id);
+        el.setAttribute('stroke', l23);
+        el.setAttribute('marker-end', m23);
+      });
+      document.getElementById('dropBarrier').setAttribute('visibility', probe.edge_icmp_ok ? 'hidden' : 'visible');
+      const n2c = corr.healthy ? '#059669' : '#dc2626';
+      ['node2Top', 'node2Left', 'node2Right'].forEach(id => document.getElementById(id).setAttribute('stroke', n2c));
+      ['node3Top', 'node3Left', 'node3Right'].forEach(id => document.getElementById(id).setAttribute('stroke', l23));
+
+      pushPacket(ep.brain_ip || '.10', ep.edge_ip || '.30', 'PROBE', `RTT=${probe.edge_rtt_ms ?? 'TO'}ms Loss=${probe.edge_loss_pct ?? 0}% DF=${probe.edge_df_1472_ok ? 'OK' : 'FAIL'}`);
+
+      document.getElementById('mCtrlRtt').textContent = probe.ctrl_rtt_ms != null ? `${probe.ctrl_rtt_ms.toFixed(1)} ms` : (probe.ctrl_icmp_ok ? 'OK' : 'DOWN');
+      document.getElementById('mEdgeRtt').textContent = probe.edge_rtt_ms != null ? `${probe.edge_rtt_ms.toFixed(1)} ms` : 'TIMEOUT';
+      document.getElementById('mEdgeLoss').textContent = `${(probe.edge_loss_pct ?? 0).toFixed(0)}%`;
+      document.getElementById('mMtu').textContent = `${probe.edge_df_1472_ok ? 'PASS' : 'FAIL'} (${ctrl.wifi_mtu ?? '--'})`;
+      document.getElementById('mTcpDns').textContent = `${probe.ctrl_telecom_ok ? '8080:UP' : '8080:ERR'} / ${probe.dns_ok ? '53:OK' : '53:TO'}`;
+      document.getElementById('mBlast').textContent = `${corr.blast_radius_pct ?? 0}%`;
+
+      const solveBtn = document.getElementById('autoSolveBtn');
+      if (corr.healthy || !rag) {
+        solveBtn.disabled = true;
+        if (!selectedPreview) {
+          document.getElementById('incidentPanel').innerHTML = `<p style="color:var(--muted);">All multi-hop probes green. Click any alarm on the left to inspect its RAG playbook, or inject a fault on System 2.</p>`;
+        }
+      } else {
+        solveBtn.disabled = Boolean(rag.abstained || !rag.auto_heal_available);
+        renderRagPanel(rag, false);
+      }
+    }
+
+    async function triggerAutoSolve() {
+      const btn = document.getElementById('autoSolveBtn');
+      btn.disabled = true; btn.textContent = 'Healing & Verifying...';
+      try {
+        const res = await fetch('/api/auto-solve', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ alarm_code: currentAlarm }) });
+        const data = await res.json();
+        document.getElementById('cliOutput').textContent = `[AUTO-SOLVE] ${data.alarm_code} -> verified_healthy=${data.verified_healthy}`;
+        await fetchState();
+      } catch (e) {
+        document.getElementById('cliOutput').textContent = `[ERROR] ${e}`;
+      } finally {
+        btn.textContent = '⚡ Auto-Solve Error';
+      }
+    }
+
+    async function sendCli(preset) {
+      const inp = document.getElementById('cliInput');
+      const cmd = preset || inp.value.trim();
+      if (!cmd) return;
+      if (!preset) inp.value = '';
+      const res = await fetch('/api/cli', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ command: cmd }) });
+      const data = await res.json();
+      document.getElementById('cliOutput').textContent = `> ${cmd}\n${data.output || JSON.stringify(data, null, 2)}`;
+      await fetchState();
+    }
+
+    async function queryRag() {
+      const q = document.getElementById('cliInput').value.trim();
+      if (!q) return;
+      const res = await fetch('/api/rag/query', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ query: q }) });
+      document.getElementById('cliOutput').textContent = JSON.stringify(await res.json(), null, 2);
+    }
+
+    fetchState();
+    setInterval(fetchState, 2000);
+  </script>
+</body>
+</html>
+'@ | Set-Content -Encoding UTF8 static\index.html
+
+@'
 """Protocol-Explorer-Style Desktop GUI App for Laptop 1 (Brain NOC & RAG)."""
 
 from __future__ import annotations
