@@ -202,4 +202,5 @@ Implemented in `laptop1_brain_app/src/rag_engine.py` (`HybridRAGEngine`):
   with cursor-anchored zoom, double-click Fit reset, major/minor dynamic 2:1 isometric grid,
   responsive `<Configure>` breakpoint & proportional `Treeview` column resizing, and dynamic
   `config.env` IP loading; updated `run_tests_and_create_app.ps1` with a network icon for
-  `System3_Edge_Target_App.lnk` on Desktop.
+  `System3_Edge_Target_App.lnk` on Desktop; hardened `edge_agent.py` TCP :8080 bind and
+  `setup_windows.ps1` subnet-aware gateway guard for multi-network durability.

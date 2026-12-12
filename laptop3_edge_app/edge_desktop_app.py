@@ -565,9 +565,13 @@ class EdgeDesktopApp:
 
 
 def main() -> None:
-    root = tk.Tk()
-    EdgeDesktopApp(root)
-    root.mainloop()
+    try:
+        root = tk.Tk()
+        EdgeDesktopApp(root)
+        root.mainloop()
+    except Exception as exc:
+        (PROJECT_ROOT / "edge_desktop_error.log").write_text(f"{datetime.now().isoformat()} {exc}\n", encoding="utf-8")
+        raise
 
 
 if __name__ == "__main__":

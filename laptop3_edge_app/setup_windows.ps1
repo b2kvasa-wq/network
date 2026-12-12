@@ -27,7 +27,16 @@ if (-not $wifi) {
 
 $ifName = $wifi.Name
 $ipCfg = Get-NetIPConfiguration -InterfaceAlias $ifName -ErrorAction SilentlyContinue
-$gw = if ($ipCfg -and $ipCfg.IPv4DefaultGateway) { $ipCfg.IPv4DefaultGateway.NextHop } else { ($edgeIp -replace "\.\d+$", ".1") }
+$edgePrefix = ($edgeIp -replace "\.\d+$", "")
+$detectedGw = if ($ipCfg -and $ipCfg.IPv4DefaultGateway) { $ipCfg.IPv4DefaultGateway.NextHop } else { "" }
+if ($detectedGw -and $detectedGw.StartsWith("$edgePrefix.")) {
+    $gw = $detectedGw
+} else {
+    $gw = "$edgePrefix.1"
+    if ($detectedGw) {
+        Write-Host "[WARN] Current Wi-Fi gateway ($detectedGw) != $edgePrefix.x subnet. Using $gw; connect all 3 laptops to the same $edgePrefix.x hotspot!" -ForegroundColor Yellow
+    }
+}
 
 Write-Host "Adapter: $ifName | Static IP: $edgeIp | Gateway: $gw" -ForegroundColor Green
 

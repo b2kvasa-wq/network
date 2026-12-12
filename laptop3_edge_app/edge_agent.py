@@ -142,9 +142,13 @@ class EdgeServiceManager:
         self.dns_port_up = False
 
     def start(self) -> None:
-        self._tcp_server = _ReusableTCPServer(("0.0.0.0", self._telecom_port), _EdgeTelecomHandler)
-        threading.Thread(target=self._tcp_server.serve_forever, daemon=True).start()
-        self.telecom_port_up = True
+        try:
+            self._tcp_server = _ReusableTCPServer(("0.0.0.0", self._telecom_port), _EdgeTelecomHandler)
+            threading.Thread(target=self._tcp_server.serve_forever, daemon=True).start()
+            self.telecom_port_up = True
+        except OSError:
+            self._tcp_server = None
+            self.telecom_port_up = False
 
         if self._dns_port > 0:
             try:
