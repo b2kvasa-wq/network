@@ -198,3 +198,8 @@ Implemented in `laptop1_brain_app/src/rag_engine.py` (`HybridRAGEngine`):
   * System 3 (`edge_agent.py`, `edge_desktop_app.py`): parallel Controller/Brain health
     checks + faster ICMP ping (`1.2s` interval) exposing live `controller_reachable` and
     `brain_reachable` across all 3 laptops on screen.
+- [2026-12-12 Laptop 3 Dynamic Grid & Desktop Shortcut] Enhanced `laptop3_edge_app/edge_desktop_app.py`
+  with cursor-anchored zoom, double-click Fit reset, major/minor dynamic 2:1 isometric grid,
+  responsive `<Configure>` breakpoint & proportional `Treeview` column resizing, and dynamic
+  `config.env` IP loading; updated `run_tests_and_create_app.ps1` with a network icon for
+  `System3_Edge_Target_App.lnk` on Desktop.

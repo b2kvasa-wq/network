@@ -16,6 +16,21 @@ PROJECT_ROOT = Path(__file__).resolve().parent
 BASE_URL = "http://127.0.0.1:9100"
 
 
+def _load_env_ips() -> tuple[str, str, str]:
+    cfg: dict[str, str] = {}
+    env_file = PROJECT_ROOT / "config.env"
+    if env_file.exists():
+        for line in env_file.read_text(encoding="utf-8", errors="ignore").splitlines():
+            if "=" in line and not line.lstrip().startswith("#"):
+                k, v = line.split("=", 1)
+                cfg[k.strip()] = v.strip()
+    return (
+        cfg.get("BRAIN_IP", "192.168.1.10"),
+        cfg.get("CONTROLLER_IP", "192.168.1.20"),
+        cfg.get("EDGE_IP", "192.168.1.30"),
+    )
+
+
 class EdgeProcessManager:
     """Handles PowerShell setup, uvicorn worker lifecycle, and network reset."""
 
@@ -84,7 +99,9 @@ class EdgeDesktopApp:
         self.root.geometry("1120x700")
         self.root.minsize(880, 560)
         self._mgr = EdgeProcessManager(PROJECT_ROOT)
+        self._brain_ip, self._ctrl_ip, self._edge_ip = _load_env_ips()
         self._dark = False
+        self._compact_layout = False
         self._view_mode = "NETWORK"
         self._playing = True
         self._phase = 0.0
@@ -113,7 +130,7 @@ class EdgeDesktopApp:
 
         self.title_lbl = tk.Label(
             self.topbar,
-            text="NOC EDGE EXPLORER — SYSTEM 3 (HP VICTUS • 192.168.1.30)",
+            text=f"NOC EDGE EXPLORER — SYSTEM 3 (HP VICTUS • {self._edge_ip})",
             font=("Segoe UI", 11, "bold"),
         )
         self.title_lbl.pack(side=tk.LEFT, padx=10, pady=8)
@@ -144,14 +161,15 @@ class EdgeDesktopApp:
         )
         self.status_banner.pack(fill=tk.X, padx=8, pady=2)
 
-        # Responsive 3-Column Grid
+        # Responsive 3-Column Grid (adapts column weights & table columns on resize)
         self.body = tk.Frame(self.root)
         self.body.pack(fill=tk.BOTH, expand=True, padx=8, pady=6)
-        self.body.columnconfigure(0, weight=1, minsize=220)
-        self.body.columnconfigure(1, weight=3, minsize=420)
-        self.body.columnconfigure(2, weight=1, minsize=220)
-        self.body.rowconfigure(0, weight=3)
-        self.body.rowconfigure(1, weight=2)
+        self.body.columnconfigure(0, weight=1, minsize=180)
+        self.body.columnconfigure(1, weight=3, minsize=360)
+        self.body.columnconfigure(2, weight=1, minsize=180)
+        self.body.rowconfigure(0, weight=3, minsize=220)
+        self.body.rowconfigure(1, weight=2, minsize=150)
+        self.body.bind("<Configure>", self._on_body_resize)
 
         # LEFT PANEL
         self.left_panel = tk.Frame(self.body, bd=1, relief=tk.SOLID)
@@ -204,7 +222,8 @@ class EdgeDesktopApp:
 
         self.canvas = tk.Canvas(self.center_panel, height=230, highlightthickness=0, cursor="fleur")
         self.canvas.pack(fill=tk.BOTH, expand=True, padx=8, pady=(0, 8))
-        self.canvas.bind("<MouseWheel>", lambda e: self._zoom_by(1.12 if e.delta > 0 else 1 / 1.12))
+        self.canvas.bind("<MouseWheel>", lambda e: self._zoom_by(1.12 if e.delta > 0 else 1 / 1.12, (e.x, e.y)))
+        self.canvas.bind("<Double-Button-1>", lambda _e: self._reset_view())
         self.canvas.bind("<ButtonPress-1>", self._drag_start)
         self.canvas.bind("<B1-Motion>", self._drag_move)
 
@@ -239,8 +258,9 @@ class EdgeDesktopApp:
             ("rtt", "RTT", 56), ("loss", "LOSS", 48), ("alarm", "EDGE ALARM", 120),
         ):
             self.pkt_tree.heading(col, text=title)
-            self.pkt_tree.column(col, width=width, anchor="w")
+            self.pkt_tree.column(col, width=width, minwidth=30, stretch=True, anchor="w")
         self.pkt_tree.grid(row=1, column=0, sticky="nsew", padx=(8, 4), pady=(0, 8))
+        self.pkt_tree.bind("<Configure>", self._on_tree_resize)
 
         self.log_box = scrolledtext.ScrolledText(
             self.bottom_panel, bg="#0f172a", fg="#a7f3d0", font=("Consolas", 8), height=7, bd=1
@@ -293,8 +313,36 @@ class EdgeDesktopApp:
             for child in card.winfo_children():
                 child.configure(bg=alt, fg=fg)
 
-    def _zoom_by(self, factor: float) -> None:
-        self._zoom = max(0.45, min(2.5, self._zoom * factor))
+    def _on_body_resize(self, event) -> None:
+        compact = event.width < 980
+        if compact != self._compact_layout:
+            self._compact_layout = compact
+            if compact:
+                self.body.columnconfigure(0, weight=1, minsize=165)
+                self.body.columnconfigure(1, weight=4, minsize=340)
+                self.body.columnconfigure(2, weight=1, minsize=165)
+            else:
+                self.body.columnconfigure(0, weight=1, minsize=220)
+                self.body.columnconfigure(1, weight=3, minsize=420)
+                self.body.columnconfigure(2, weight=1, minsize=220)
+
+    def _on_tree_resize(self, event) -> None:
+        total = max(240, event.width - 6)
+        ratios = (("no", 0.08), ("time", 0.17), ("state", 0.16), ("rtt", 0.15), ("loss", 0.13), ("alarm", 0.31))
+        for col, r in ratios:
+            self.pkt_tree.column(col, width=max(32, int(total * r)))
+
+    def _zoom_by(self, factor: float, anchor: tuple[float, float] | None = None) -> None:
+        old_zoom = self._zoom
+        new_zoom = max(0.45, min(2.5, old_zoom * factor))
+        if anchor is not None and new_zoom != old_zoom:
+            w = max(440, self.canvas.winfo_width())
+            h = max(200, self.canvas.winfo_height())
+            ax, ay = anchor
+            ratio = new_zoom / old_zoom
+            self._pan_x = ax - w * 0.5 - (ax - w * 0.5 - self._pan_x) * ratio
+            self._pan_y = ay - h * 0.5 - (ay - h * 0.5 - self._pan_y) * ratio
+        self._zoom = new_zoom
         self.zoom_lbl.config(text=f"{int(round(self._zoom * 100))}%")
 
     def _reset_view(self) -> None:
@@ -312,7 +360,7 @@ class EdgeDesktopApp:
             self._pan_y += event.y - self._drag_last[1]
             self._drag_last = (event.x, event.y)
 
-    def _draw_iso_grid(self, c: tk.Canvas, w: int, h: int, color: str) -> None:
+    def _draw_iso_grid(self, c: tk.Canvas, w: int, h: int, color: str, major_color: str) -> None:
         cell_h = max(12.0, 22.0 * self._zoom)
         cx0, cy0 = w * 0.5 + self._pan_x, h * 0.5 + self._pan_y
         b0 = cy0 - 0.5 * cx0
@@ -320,13 +368,15 @@ class EdgeDesktopApp:
         k_start, k_end = int((min_b - b0) // cell_h) - 1, int((max_b - b0) // cell_h) + 2
         for k in range(k_start, k_end):
             b = b0 + k * cell_h
-            c.create_line(0, b, w, 0.5 * w + b, fill=color, width=1)
+            is_major = (k % 4 == 0)
+            c.create_line(0, b, w, 0.5 * w + b, fill=major_color if is_major else color, width=1.2 if is_major else 1)
         c0 = cy0 + 0.5 * cx0
         min_c, max_c = -cell_h, h + 0.5 * w + cell_h
         k_start, k_end = int((min_c - c0) // cell_h) - 1, int((max_c - c0) // cell_h) + 2
         for k in range(k_start, k_end):
             b = c0 + k * cell_h
-            c.create_line(0, b, w, b - 0.5 * w, fill=color, width=1)
+            is_major = (k % 4 == 0)
+            c.create_line(0, b, w, b - 0.5 * w, fill=major_color if is_major else color, width=1.2 if is_major else 1)
 
     def _draw_bidir_flow(self, c: tk.Canvas, tr, a: tuple[float, float], b: tuple[float, float], col: str, running: bool) -> None:
         dx, dy = b[0] - a[0], b[1] - a[1]
@@ -354,6 +404,7 @@ class EdgeDesktopApp:
         w = max(440, c.winfo_width())
         h = max(200, c.winfo_height())
         grid_col = "#162238" if self._dark else "#e2e8f0"
+        major_col = "#1e3252" if self._dark else "#cbd5e1"
         txt_col = "#e2e8f0" if self._dark else "#0f172a"
         face_bg = "#131c31" if self._dark else "#f8fafc"
         side_bg = "#1e293b" if self._dark else "#dbeafe"
@@ -362,7 +413,7 @@ class EdgeDesktopApp:
             return (w * 0.5 + self._pan_x + (px - w * 0.5) * self._zoom,
                     h * 0.5 + self._pan_y + (py - h * 0.5) * self._zoom)
 
-        self._draw_iso_grid(c, w, h, grid_col)
+        self._draw_iso_grid(c, w, h, grid_col, major_col)
 
         running = self._mgr.is_running or self._status != "STOPPED"
         if self._playing and running:
@@ -378,7 +429,7 @@ class EdgeDesktopApp:
         c.create_text(12, 12, anchor="w", text=wf_txt, fill=lcol, font=("Consolas", 8, "bold"))
 
         if self._view_mode == "SEQUENCE":
-            lanes = [(w * 0.2, "Edge (.30)"), (w * 0.5, "Controller (.20)"), (w * 0.8, "Brain (.10)")]
+            lanes = [(w * 0.2, f"Edge ({self._edge_ip})"), (w * 0.5, f"Controller ({self._ctrl_ip})"), (w * 0.8, f"Brain ({self._brain_ip})")]
             for lx, t in lanes:
                 p0, p1 = tr(lx - 55, 28), tr(lx + 55, 52)
                 c.create_rectangle(*p0, *p1, fill=face_bg, outline="#1d4ed8", width=1.5)
@@ -416,9 +467,9 @@ class EdgeDesktopApp:
             self._poly(c, tr, p3[0], p3[1], [(-21, 2), (-21, -20), (7, -33), (7, -11)], face_bg, c3, 1.6)
             self._poly(c, tr, p3[0], p3[1], [(-17, -1), (-17, -17), (4, -27), (4, -11)], side_bg, c3, 1.0)
 
-            edge_sub = f"192.168.1.30 • {self._alarm}" if self._alarm != "NONE" else "192.168.1.30 • HEALTHY"
-            ctrl_sub = f"192.168.1.20 • {'ONLINE' if self._ctrl_ok else 'WAITING'}"
-            brain_sub = f"192.168.1.10 • {'ONLINE' if self._brain_ok else 'WAITING'}"
+            edge_sub = f"{self._edge_ip} • {self._alarm}" if self._alarm != "NONE" else f"{self._edge_ip} • HEALTHY"
+            ctrl_sub = f"{self._ctrl_ip} • {'ONLINE' if self._ctrl_ok else 'WAITING'}"
+            brain_sub = f"{self._brain_ip} • {'ONLINE' if self._brain_ok else 'WAITING'}"
             for nx, ny, title, sub, col in (
                 (p1[0], p1[1] + 32, "Tower #402 (Edge)", edge_sub, lcol),
                 (p2[0], p2[1] + 34, "Controller (Router)", ctrl_sub, "#059669" if self._ctrl_ok else "#64748b"),
@@ -437,7 +488,7 @@ class EdgeDesktopApp:
 
     def _on_start(self) -> None:
         self.start_btn.config(state=tk.DISABLED)
-        self._log("[START] Configuring static IP 192.168.1.30, firewall, route, and packages...")
+        self._log(f"[START] Configuring static IP {self._edge_ip}, firewall, route, and packages...")
 
         def worker() -> None:
             try:

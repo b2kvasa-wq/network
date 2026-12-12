@@ -19,6 +19,7 @@ $wsh = New-Object -ComObject WScript.Shell
 $sc = $wsh.CreateShortcut($lnkPath)
 $sc.TargetPath = Join-Path $PSScriptRoot "Start_Edge_App.bat"
 $sc.WorkingDirectory = $PSScriptRoot
+$sc.IconLocation = "$env:SystemRoot\System32\shell32.dll,18"
 $sc.Description = "System 3 - Edge Target (Tower #402) Desktop App"
 $sc.Save()
 
